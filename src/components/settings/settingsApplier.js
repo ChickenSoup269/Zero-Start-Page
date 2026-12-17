@@ -133,33 +133,11 @@ function createApplySettings(effectInstances) {
         settings.showDonateButton !== false ? "flex" : "none"
     }
 
-    // 2. Reset Styles
+    // 2. Reset background mode classes (bookmark/layout classes are synced selectively below)
     document.body.classList.remove(
       "bg-layer-active",
       "splash-cursor-dark-bg",
       "bg-image-active",
-      "bookmark-sidebar-mode",
-      "bookmark-premium-mode",
-      "bookmark-taskbar-mode",
-      "bookmark-taskbar-top-mode",
-      "bookmark-taskbar-left-mode",
-      "bookmark-layout-bg-hidden",
-      "bookmark-layout-bg-white",
-      "bookmark-layout-bg-m3-accent",
-      "bookmark-layout-bg-colored",
-      "bookmark-item-card-style",
-      "bookmark-group-accent-enabled",
-      "bookmark-group-keep-bg-on-interaction",
-      "bookmark-group-auto-text-contrast",
-      "bookmark-group-tab-bg-transparent",
-      "bookmark-group-container-bg-hidden",
-      "bookmark-group-border-hidden",
-      "bookmark-group-full-text",
-      "hide-bookmark-text",
-      "bookmark-long-text",
-      "bookmark-full-text",
-      "hide-bookmark-bg",
-      "flip-layout",
     )
 
     // Quick Access White Mode (light-mode)
@@ -327,11 +305,6 @@ function createApplySettings(effectInstances) {
           }
         }
       }
-    })
-
-    document.body.className.split(" ").forEach((cls) => {
-      if (cls.startsWith("date-clock-style-"))
-        document.body.classList.remove(cls)
     })
 
     const bgLayer = document.getElementById("bg-layer")
@@ -1934,6 +1907,7 @@ function createApplySettings(effectInstances) {
     if (layout === "sidebar-left") layout = "sidebar"
 
     const layoutClasses = [
+      "bookmark-draggable-grid-mode",
       "bookmark-sidebar-mode",
       "bookmark-premium-mode",
       "bookmark-taskbar-mode",
@@ -1969,21 +1943,24 @@ function createApplySettings(effectInstances) {
     let bgColor = settings.bookmarkLayoutBgColor || ""
     let itemStyle = settings.bookmarkItemStyle || "default"
 
-    document.body.classList.remove(
+    document.body.classList.toggle(
       "bookmark-layout-bg-hidden",
+      bgStyle === "hidden",
+    )
+    document.body.classList.toggle(
       "bookmark-layout-bg-white",
+      bgStyle === "white",
+    )
+    document.body.classList.toggle(
       "bookmark-layout-bg-m3-accent",
+      bgStyle === "m3-accent",
+    )
+    document.body.classList.toggle(
       "bookmark-layout-bg-colored",
-      "bookmark-item-card-style",
-      "bookmark-item-glass-style",
-      "bookmark-item-neon-style",
-      "bookmark-item-neumorphism-style",
+      bgStyle === "colored",
     )
 
-    if (bgStyle === "hidden") {
-      document.body.classList.add("bookmark-layout-bg-hidden")
-    } else if (bgStyle === "white") {
-      document.body.classList.add("bookmark-layout-bg-white")
+    if (bgStyle === "white") {
       document.documentElement.style.setProperty(
         "--bookmark-layout-bg-color",
         "rgba(255, 255, 255, 0.85)",
@@ -1992,10 +1969,7 @@ function createApplySettings(effectInstances) {
         "--bookmark-layout-text-color",
         "#1e293b",
       )
-    } else if (bgStyle === "m3-accent") {
-      document.body.classList.add("bookmark-layout-bg-m3-accent")
     } else if (bgStyle === "colored") {
-      document.body.classList.add("bookmark-layout-bg-colored")
       document.documentElement.style.setProperty(
         "--bookmark-layout-bg-color",
         bgColor,
@@ -2008,12 +1982,28 @@ function createApplySettings(effectInstances) {
       )
     }
 
-    if (["card", "glass", "neon", "neumorphism"].includes(itemStyle)) {
-      document.body.classList.add("bookmark-item-card-style")
-      if (itemStyle !== "card") {
-        document.body.classList.add(`bookmark-item-${itemStyle}-style`)
-      }
-    }
+    const isCardLikeItemStyle = [
+      "card",
+      "glass",
+      "neon",
+      "neumorphism",
+    ].includes(itemStyle)
+    document.body.classList.toggle(
+      "bookmark-item-card-style",
+      isCardLikeItemStyle,
+    )
+    document.body.classList.toggle(
+      "bookmark-item-glass-style",
+      itemStyle === "glass",
+    )
+    document.body.classList.toggle(
+      "bookmark-item-neon-style",
+      itemStyle === "neon",
+    )
+    document.body.classList.toggle(
+      "bookmark-item-neumorphism-style",
+      itemStyle === "neumorphism",
+    )
 
     let shadowHex = settings.bookmarkShadowColor || "#000000"
     let shadowOpacity = settings.bookmarkShadowOpacity ?? 24
@@ -2030,42 +2020,15 @@ function createApplySettings(effectInstances) {
     )
 
     const dateClockStyle = settings.dateClockStyle || "default"
-    document.body.classList.remove(
-      "date-clock-style-default",
-      "date-clock-style-glow",
-      "date-clock-style-minimal",
-      "date-clock-style-glass",
-      "date-clock-style-round",
-      "date-clock-style-square",
-      "date-clock-style-analog",
-      "date-clock-style-cool",
-      "date-clock-style-jp-style",
-      "date-clock-style-sidestyle",
-      "date-clock-style-sidebar",
-      "date-clock-style-weekday",
-      "date-clock-style-weekday-style",
-      "date-clock-style-fliqlo",
-      "date-clock-style-cyber-pulse",
-      "date-clock-style-neon-grid",
-      "date-clock-style-terminal",
-      "date-clock-style-c4-bomb",
-      "date-clock-style-holo-ring",
-      "date-clock-style-media-orb",
-      "date-clock-style-prism-stack",
-      "date-clock-style-metro-panel",
-      "date-clock-style-aurora-ribbon",
-      "date-clock-style-lunar-orbit",
-      "date-clock-style-cartoon",
-      "date-clock-style-bento",
-      "date-clock-style-custom-angle",
-      "date-clock-style-space-concentric",
-      "date-clock-style-audio-wave",
-      "date-clock-style-split-pill",
-      "date-clock-style-clock-3d",
-      "date-clock-style-macos-vintage",
-      "date-clock-style-aquarium",
-    )
-    document.body.classList.add(`date-clock-style-${dateClockStyle}`)
+    const targetClockStyleClass = `date-clock-style-${dateClockStyle}`
+    for (const cls of Array.from(document.body.classList)) {
+      if (cls.startsWith("date-clock-style-") && cls !== targetClockStyleClass) {
+        document.body.classList.remove(cls)
+      }
+    }
+    if (!document.body.classList.contains(targetClockStyleClass)) {
+      document.body.classList.add(targetClockStyleClass)
+    }
 
     // Minimal-look variant (per style, e.g. prism-stack / metro-panel / cyber-pulse)
     document.body.classList.toggle(

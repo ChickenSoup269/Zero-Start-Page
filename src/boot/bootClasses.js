@@ -18,7 +18,9 @@ export function applyBootBodyClasses(settings) {
     layout = "sidebar"
   if (layout === "sidebar-left") layout = "sidebar"
 
-  if (layout === "sidebar") body.classList.add("bookmark-sidebar-mode")
+  if (layout === "draggable-grid")
+    body.classList.add("bookmark-draggable-grid-mode")
+  else if (layout === "sidebar") body.classList.add("bookmark-sidebar-mode")
   else if (layout === "taskbar") body.classList.add("bookmark-taskbar-mode")
   else if (layout === "taskbar-top")
     body.classList.add("bookmark-taskbar-top-mode")

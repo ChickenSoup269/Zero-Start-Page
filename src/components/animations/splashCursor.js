@@ -200,12 +200,33 @@ export class SplashCursor {
       }
       window.addEventListener("resize", this._handleResize)
     }
+
+    if (!this._handleVisibilityChange) {
+      this._pausedByVisibility = false
+      this._handleVisibilityChange = () => {
+        if (!this.active || !this._sim) return
+        if (document.hidden) {
+          this._pausedByVisibility = true
+          if (this.animationId) {
+            cancelAnimationFrame(this.animationId)
+            this.animationId = null
+          }
+        } else if (this._pausedByVisibility) {
+          this._pausedByVisibility = false
+          this._lastFrameTime = performance.now()
+          this._sim.resetDeltaTimer?.()
+          if (!this.animationId) this._sim.updateFrame()
+        }
+      }
+      document.addEventListener("visibilitychange", this._handleVisibilityChange)
+    }
   }
 
   stop() {
     if (!this.active) return
     this.active = false
     this.isActive = false
+    this._pausedByVisibility = false
     this.canvas.style.display = "none"
 
     if (this.animationId) {
@@ -216,6 +237,14 @@ export class SplashCursor {
     if (this._handleResize) {
       window.removeEventListener("resize", this._handleResize)
       this._handleResize = null
+    }
+
+    if (this._handleVisibilityChange) {
+      document.removeEventListener(
+        "visibilitychange",
+        this._handleVisibilityChange,
+      )
+      this._handleVisibilityChange = null
     }
 
     if (this._handlers) {
@@ -1198,6 +1227,12 @@ export class SplashCursor {
       pointer.down = false
     }
 
+    let cachedCanvasRect = null
+
+    function resetDeltaTimer() {
+      lastUpdateTime = Date.now()
+    }
+
     function calcDeltaTime() {
       const now = Date.now()
       let dt = (now - lastUpdateTime) / 1000
@@ -1209,6 +1244,7 @@ export class SplashCursor {
     function resizeCanvas() {
       const cssW = canvas.clientWidth || window.innerWidth
       const cssH = canvas.clientHeight || window.innerHeight
+      cachedCanvasRect = canvas.getBoundingClientRect()
       const width = Math.max(1, scaleByPixelRatio(cssW))
       const height = Math.max(1, scaleByPixelRatio(cssH))
       if (canvas.width !== width || canvas.height !== height) {
@@ -1388,7 +1424,11 @@ export class SplashCursor {
     }
 
     function updateFrame() {
-      if (!self.isActive) return
+      if (!self.isActive || document.hidden) {
+        self.animationId = null
+        if (self.isActive && document.hidden) self._pausedByVisibility = true
+        return
+      }
       self.animationId = requestAnimationFrame(updateFrame)
 
       const now = performance.now()
@@ -1415,7 +1455,7 @@ export class SplashCursor {
     let firstMouseMoveHandled = false
 
     function getCanvasRelativePos(clientX, clientY) {
-      const rect = canvas.getBoundingClientRect()
+      const rect = cachedCanvasRect || canvas.getBoundingClientRect()
       return {
         x: scaleByPixelRatio(clientX - rect.left),
         y: scaleByPixelRatio(clientY - rect.top),
@@ -1488,6 +1528,7 @@ export class SplashCursor {
       updateKeywords,
       initFramebuffers,
       resizeCanvas,
+      resetDeltaTimer,
       seedSplats,
       lastUpdateTime,
       updateFrame,

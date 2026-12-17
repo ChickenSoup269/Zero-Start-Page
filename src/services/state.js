@@ -435,8 +435,12 @@ export function resetSettingsModules(modules = []) {
 }
 
 let saveSettingsTimeout = null
+let hasPendingSettingsSave = false
+
 export function saveSettings(immediate = false) {
   const performSave = () => {
+    saveSettingsTimeout = null
+    hasPendingSettingsSave = false
     try {
       localStorage.setItem("pageSettings", JSON.stringify(settingsState))
     } catch (e) {
@@ -455,8 +459,23 @@ export function saveSettings(immediate = false) {
     performSave()
   } else {
     if (saveSettingsTimeout) clearTimeout(saveSettingsTimeout)
+    hasPendingSettingsSave = true
     saveSettingsTimeout = setTimeout(performSave, 300) // Debounce localStorage saving to improve INP
   }
+}
+
+if (typeof window !== "undefined") {
+  const flushPendingSettingsSave = () => {
+    if (hasPendingSettingsSave) {
+      saveSettings(true)
+    }
+  }
+  window.addEventListener("pagehide", flushPendingSettingsSave)
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushPendingSettingsSave()
+    }
+  })
 }
 
 // --- Calendar Events Functions ---

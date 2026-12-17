@@ -3563,6 +3563,11 @@ export function setupGeneralEventHandlers(
           DOM.bookmarkSidebarWidthContainer.style.display =
             DOM.bookmarkLayout.value === "sidebar" ? "block" : "none"
         }
+        const lockRow = document.getElementById("lcp-draggable-grid-lock-row")
+        if (lockRow) {
+          lockRow.style.display =
+            DOM.bookmarkLayout.value === "draggable-grid" ? "flex" : "none"
+        }
       })
     }
 
@@ -11540,7 +11545,13 @@ export function setupGeneralEventHandlers(
       DOM.lcpFlipLayout.checked = value
     if (key === "searchBarWidth" && DOM.lcpSearchBarWidth)
       DOM.lcpSearchBarWidth.value = value
-    if (key === "bookmarkLayout" && DOM.lcpBookmarkLayout)
-      DOM.lcpBookmarkLayout.value = value
+    if (key === "bookmarkLayout") {
+      if (DOM.lcpBookmarkLayout) DOM.lcpBookmarkLayout.value = value
+      if (DOM.bookmarkLayout) DOM.bookmarkLayout.value = value
+      const lockRow = document.getElementById("lcp-draggable-grid-lock-row")
+      if (lockRow) {
+        lockRow.style.display = value === "draggable-grid" ? "flex" : "none"
+      }
+    }
   })
 }

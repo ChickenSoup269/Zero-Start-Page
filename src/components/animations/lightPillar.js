@@ -132,8 +132,25 @@ export class LightPillarEffect {
 
     this._resizeHandler = () => this.resize()
     this._mouseMoveHandler = (e) => this._handleMouseMove(e)
+    this._pausedByVisibility = false
+    this._visibilityHandler = () => {
+      if (!this.active) return
+      if (document.hidden) {
+        this._pausedByVisibility = true
+        if (this._animId) {
+          cancelAnimationFrame(this._animId)
+          this._animId = null
+        }
+      } else if (this._pausedByVisibility) {
+        this._pausedByVisibility = false
+        this.lastFrameTime = performance.now()
+        this._lastFrameTime = this.lastFrameTime
+        if (!this._animId) this._animate()
+      }
+    }
 
     window.addEventListener("resize", this._resizeHandler)
+    document.addEventListener("visibilitychange", this._visibilityHandler)
     if (this.interactive) {
       document.addEventListener("mousemove", this._mouseMoveHandler, { passive: true })
     }
@@ -448,6 +465,7 @@ export class LightPillarEffect {
 
   stop() {
     this.active = false
+    this._pausedByVisibility = false
     this.canvas.style.display = "none"
     if (this._animId) {
       cancelAnimationFrame(this._animId)
@@ -456,7 +474,11 @@ export class LightPillarEffect {
   }
 
   _animate = (currentTime) => {
-    if (!this.active || !this.gl || !this.uniforms) return
+    if (!this.active || document.hidden || !this.gl || !this.uniforms) {
+      this._animId = null
+      if (this.active && document.hidden) this._pausedByVisibility = true
+      return
+    }
 
     const now = currentTime || performance.now()
     if (this.fpsInterval) {
@@ -491,6 +513,9 @@ export class LightPillarEffect {
   dispose() {
     this.stop()
     window.removeEventListener("resize", this._resizeHandler)
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+    }
     if (this.interactive) {
       document.removeEventListener("mousemove", this._mouseMoveHandler)
     }

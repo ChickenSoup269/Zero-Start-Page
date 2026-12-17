@@ -10734,8 +10734,109 @@ body.is-dragging-widget .dragging * {
   z-index: 2000 !important;
   transition: none !important;
   animation: none !important;
-  transform: none !important;
-  will-change: left, top;
+  will-change: transform;
+}
+
+.widget-drag-preview-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1998;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+}
+
+.widget-drag-preview-layer.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.widget-drag-origin-ghost,
+.widget-drag-target-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.widget-drag-origin-ghost {
+  border: 1.5px dashed rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.widget-drag-target-preview {
+  border: 2px dashed rgba(var(--accent-color-rgb, 168, 192, 255), 0.9);
+  background: rgba(var(--accent-color-rgb, 168, 192, 255), 0.12);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-color-rgb, 168, 192, 255), 0.22),
+    0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.widget-drag-coord-badge {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(var(--accent-color-rgb, 168, 192, 255), 0.45);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.widget-drag-target-preview.badge-above .widget-drag-coord-badge {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.widget-drag-guide-v,
+.widget-drag-guide-h {
+  position: fixed;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.widget-drag-guide-v {
+  width: 1px;
+  height: 100vh;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(var(--accent-color-rgb, 168, 192, 255), 0.85) 12%,
+    rgba(var(--accent-color-rgb, 168, 192, 255), 0.85) 88%,
+    transparent
+  );
+  box-shadow: 0 0 8px rgba(var(--accent-color-rgb, 168, 192, 255), 0.45);
+}
+
+.widget-drag-guide-h {
+  width: 100vw;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgba(var(--accent-color-rgb, 168, 192, 255), 0.85) 12%,
+    rgba(var(--accent-color-rgb, 168, 192, 255), 0.85) 88%,
+    transparent
+  );
+  box-shadow: 0 0 8px rgba(var(--accent-color-rgb, 168, 192, 255), 0.45);
+}
+
+.widget-drag-guide-v.is-visible,
+.widget-drag-guide-h.is-visible {
+  opacity: 1;
 }
 
 /* === WHITE BLUR SKIN FOR WIDGETS === */

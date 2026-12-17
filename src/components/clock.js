@@ -167,7 +167,14 @@ function init3DClockInteractiveTilt() {
   // Scene rect cache: getBoundingClientRect on every mousemove forces layout;
   // a stale rect only skews the tilt slightly and is refreshed on scroll/resize
   let sceneRect = null
+  const is3DClockActive = () =>
+    document.body.classList.contains("date-clock-style-clock-3d")
+
   const refreshSceneRect = () => {
+    if (!is3DClockActive()) {
+      sceneRect = null
+      return
+    }
     const scene = document.querySelector(".clock-3d-scene")
     if (!scene) {
       sceneRect = null
@@ -206,6 +213,7 @@ function init3DClockInteractiveTilt() {
   window.addEventListener(
     "mousemove",
     (e) => {
+      if (!is3DClockActive()) return
       const scene = document.querySelector(".clock-3d-scene")
       if (!scene) return
 
@@ -243,6 +251,7 @@ function init3DClockInteractiveTilt() {
   window.addEventListener(
     "mouseleave",
     () => {
+      if (!is3DClockActive()) return
       isMoving = false
       targetRotX = 10
       targetRotY = -6

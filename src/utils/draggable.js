@@ -135,6 +135,96 @@ function clampElementIntoViewport(element, componentId, persist = false) {
   }
 }
 
+const ALIGN_SNAP_THRESHOLD = 6
+const registeredDraggables = new Set()
+let dragPreviewOverlay = null
+
+function getDragPreviewOverlay() {
+  if (dragPreviewOverlay && dragPreviewOverlay.layer.isConnected) {
+    return dragPreviewOverlay
+  }
+  const layer = document.createElement("div")
+  layer.id = "widget-drag-preview-layer"
+  layer.className = "widget-drag-preview-layer"
+  layer.setAttribute("aria-hidden", "true")
+
+  const originGhost = document.createElement("div")
+  originGhost.className = "widget-drag-origin-ghost"
+
+  const targetPreview = document.createElement("div")
+  targetPreview.className = "widget-drag-target-preview"
+
+  const coordBadge = document.createElement("span")
+  coordBadge.className = "widget-drag-coord-badge"
+  targetPreview.appendChild(coordBadge)
+
+  const guideV = document.createElement("div")
+  guideV.className = "widget-drag-guide-v"
+
+  const guideH = document.createElement("div")
+  guideH.className = "widget-drag-guide-h"
+
+  layer.append(originGhost, targetPreview, guideV, guideH)
+  document.body.appendChild(layer)
+
+  dragPreviewOverlay = {
+    layer,
+    originGhost,
+    targetPreview,
+    coordBadge,
+    guideV,
+    guideH,
+  }
+  return dragPreviewOverlay
+}
+
+function collectAlignmentAnchors(draggedElement, vw, vh) {
+  const xAnchors = [vw / 2]
+  const yAnchors = [vh / 2]
+
+  for (const el of registeredDraggables) {
+    if (!el || el === draggedElement) continue
+    if (!el.isConnected) {
+      registeredDraggables.delete(el)
+      continue
+    }
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) continue
+    xAnchors.push(rect.left, rect.left + rect.width / 2, rect.right)
+    yAnchors.push(rect.top, rect.top + rect.height / 2, rect.bottom)
+  }
+
+  return { xAnchors, yAnchors }
+}
+
+function clampAxis(value, size, viewportSize) {
+  if (size <= viewportSize) {
+    return Math.max(0, Math.min(value, viewportSize - size))
+  }
+  return Math.max(viewportSize - size, Math.min(value, 0))
+}
+
+function findAxisSnap(rawStart, size, anchors, threshold) {
+  let bestDelta = threshold + 1
+  let snappedStart = rawStart
+  let guidePos = null
+
+  const edges = [0, size / 2, size]
+  for (const anchor of anchors) {
+    for (const offset of edges) {
+      const delta = anchor - (rawStart + offset)
+      const absDelta = Math.abs(delta)
+      if (absDelta < bestDelta) {
+        bestDelta = absDelta
+        snappedStart = rawStart + delta
+        guidePos = anchor
+      }
+    }
+  }
+
+  return { snappedStart, guidePos }
+}
+
 export function makeDraggable(
   element,
   componentId,
@@ -142,6 +232,7 @@ export function makeDraggable(
   handleSelector = ".drag-handle",
 ) {
   if (!element) return
+  registeredDraggables.add(element)
 
   let offsetX = 0,
     offsetY = 0,
@@ -392,10 +483,18 @@ export function makeDraggable(
   }
 
   function startDragSession(startClientX, startClientY) {
-    // 1. Measure current visual rect BEFORE altering any styles or transforms
+    // 1. Measure current visual rect & sibling anchors BEFORE altering any styles
     const currentSettings = getSettings()
+    const vw = document.documentElement.clientWidth
+    const vh = document.documentElement.clientHeight
     const currentRect = element.getBoundingClientRect()
-    cachedZoom = Number.parseFloat(window.getComputedStyle(element).zoom) || 1
+    const style = window.getComputedStyle(element)
+    cachedZoom = Number.parseFloat(style.zoom) || 1
+    const previewRadius =
+      style.borderRadius && style.borderRadius !== "0px"
+        ? style.borderRadius
+        : "16px"
+    const { xAnchors, yAnchors } = collectAlignmentAnchors(element, vw, vh)
 
     offsetX = startClientX - currentRect.left
     offsetY = startClientY - currentRect.top
@@ -403,13 +502,11 @@ export function makeDraggable(
     initialHeight = currentRect.height
 
     // 2. Prepare element: Disable transitions & centering transforms
-    const originalTransition = element.style.transition
     element.style.transition = "none"
     element.style.transform = "none"
     element.style.margin = "0"
 
     // 3. Prepare for coordinate origin measurement
-    const style = window.getComputedStyle(element)
     const isFixed = style.position === "fixed"
     element.style.position = isFixed ? "fixed" : "absolute"
     element.style.left = "0px"
@@ -423,8 +520,12 @@ export function makeDraggable(
     magicOffsetY = zeroRect.top
 
     // 5. Put it exactly where it was visually
-    element.style.left = (currentRect.left - magicOffsetX) / cachedZoom + "px"
-    element.style.top = (currentRect.top - magicOffsetY) / cachedZoom + "px"
+    const baseScreenLeft = currentRect.left
+    const baseScreenTop = currentRect.top
+    const baseLeftCss = (baseScreenLeft - magicOffsetX) / cachedZoom
+    const baseTopCss = (baseScreenTop - magicOffsetY) / cachedZoom
+    element.style.left = baseLeftCss + "px"
+    element.style.top = baseTopCss + "px"
     element.classList.add("has-position")
     element.classList.add("dragging")
 
@@ -437,47 +538,131 @@ export function makeDraggable(
       document.body.style.setProperty("--snap-grid-size", snapGrid + "px")
     }
 
-    element.style.willChange = "left, top"
+    element.style.willChange = "transform"
     element.style.setProperty("transition", "none", "important")
 
-    let vw = document.documentElement.clientWidth
-    let vh = document.documentElement.clientHeight
+    // 6. Activate live landing preview & alignment guide overlay
+    const overlay = getDragPreviewOverlay()
+    const {
+      layer,
+      originGhost,
+      targetPreview,
+      coordBadge,
+      guideV,
+      guideH,
+    } = overlay
+
+    originGhost.style.width = `${initialWidth}px`
+    originGhost.style.height = `${initialHeight}px`
+    originGhost.style.borderRadius = previewRadius
+    originGhost.style.transform = `translate3d(${baseScreenLeft}px, ${baseScreenTop}px, 0)`
+
+    targetPreview.style.width = `${initialWidth}px`
+    targetPreview.style.height = `${initialHeight}px`
+    targetPreview.style.borderRadius = previewRadius
+    targetPreview.style.transform = `translate3d(${baseScreenLeft}px, ${baseScreenTop}px, 0)`
+    targetPreview.classList.toggle(
+      "badge-above",
+      baseScreenTop + initialHeight + 36 > vh,
+    )
+    coordBadge.textContent = `${Math.round(baseScreenLeft)}, ${Math.round(baseScreenTop)}`
+    guideV.classList.remove("is-visible")
+    guideH.classList.remove("is-visible")
+    layer.classList.add("is-active")
+
     let isTicking = false
     let latestClientX = startClientX
     let latestClientY = startClientY
     let rafId = null
+    let lastDx = 0
+    let lastDy = 0
 
     const updatePosition = () => {
-      let targetScreenLeft = latestClientX - offsetX
-      let targetScreenTop = latestClientY - offsetY
+      const rawScreenLeft = clampAxis(
+        latestClientX - offsetX,
+        initialWidth,
+        vw,
+      )
+      const rawScreenTop = clampAxis(
+        latestClientY - offsetY,
+        initialHeight,
+        vh,
+      )
 
-      // Smart clamping for both small and large widgets
-      if (initialWidth <= vw) {
-        targetScreenLeft = Math.max(0, Math.min(targetScreenLeft, vw - initialWidth))
-      } else {
-        targetScreenLeft = Math.max(vw - initialWidth, Math.min(targetScreenLeft, 0))
-      }
-
-      if (initialHeight <= vh) {
-        targetScreenTop = Math.max(0, Math.min(targetScreenTop, vh - initialHeight))
-      } else {
-        targetScreenTop = Math.max(vh - initialHeight, Math.min(targetScreenTop, 0))
-      }
+      let targetScreenLeft = rawScreenLeft
+      let targetScreenTop = rawScreenTop
+      let guideX = null
+      let guideY = null
 
       if (isSnapEnabled) {
-        targetScreenLeft = Math.round(targetScreenLeft / snapGrid) * snapGrid
-        targetScreenTop = Math.round(targetScreenTop / snapGrid) * snapGrid
-
-        if (initialWidth <= vw) {
-          targetScreenLeft = Math.max(0, Math.min(targetScreenLeft, vw - initialWidth))
+        targetScreenLeft = clampAxis(
+          Math.round(rawScreenLeft / snapGrid) * snapGrid,
+          initialWidth,
+          vw,
+        )
+        targetScreenTop = clampAxis(
+          Math.round(rawScreenTop / snapGrid) * snapGrid,
+          initialHeight,
+          vh,
+        )
+        if (Math.abs(targetScreenLeft + initialWidth / 2 - vw / 2) <= 2) {
+          guideX = vw / 2
         }
-        if (initialHeight <= vh) {
-          targetScreenTop = Math.max(0, Math.min(targetScreenTop, vh - initialHeight))
+        if (Math.abs(targetScreenTop + initialHeight / 2 - vh / 2) <= 2) {
+          guideY = vh / 2
         }
+      } else {
+        const snapX = findAxisSnap(
+          rawScreenLeft,
+          initialWidth,
+          xAnchors,
+          ALIGN_SNAP_THRESHOLD,
+        )
+        const snapY = findAxisSnap(
+          rawScreenTop,
+          initialHeight,
+          yAnchors,
+          ALIGN_SNAP_THRESHOLD,
+        )
+        targetScreenLeft = clampAxis(snapX.snappedStart, initialWidth, vw)
+        targetScreenTop = clampAxis(snapY.snappedStart, initialHeight, vh)
+        guideX = snapX.guidePos
+        guideY = snapY.guidePos
       }
 
-      element.style.left = (targetScreenLeft - magicOffsetX) / cachedZoom + "px"
-      element.style.top = (targetScreenTop - magicOffsetY) / cachedZoom + "px"
+      // When grid-snapping, move the dragged widget smoothly with the cursor
+      // while the landing preview snaps to the exact destination grid cell.
+      const visualScreenLeft = isSnapEnabled ? rawScreenLeft : targetScreenLeft
+      const visualScreenTop = isSnapEnabled ? rawScreenTop : targetScreenTop
+
+      const visualDx = (visualScreenLeft - baseScreenLeft) / cachedZoom
+      const visualDy = (visualScreenTop - baseScreenTop) / cachedZoom
+      element.style.transform = `translate3d(${visualDx}px, ${visualDy}px, 0)`
+
+      lastDx = (targetScreenLeft - baseScreenLeft) / cachedZoom
+      lastDy = (targetScreenTop - baseScreenTop) / cachedZoom
+
+      targetPreview.style.transform = `translate3d(${targetScreenLeft}px, ${targetScreenTop}px, 0)`
+      targetPreview.classList.toggle(
+        "badge-above",
+        targetScreenTop + initialHeight + 36 > vh,
+      )
+      coordBadge.textContent = `${Math.round(targetScreenLeft)}, ${Math.round(targetScreenTop)}`
+
+      if (guideX !== null) {
+        guideV.style.transform = `translate3d(${guideX}px, 0, 0)`
+        guideV.classList.add("is-visible")
+      } else {
+        guideV.classList.remove("is-visible")
+      }
+
+      if (guideY !== null) {
+        guideH.style.transform = `translate3d(0, ${guideY}px, 0)`
+        guideH.classList.add("is-visible")
+      } else {
+        guideH.classList.remove("is-visible")
+      }
+
       isTicking = false
     }
 
@@ -499,6 +684,15 @@ export function makeDraggable(
           updatePosition()
         }
 
+        layer.classList.remove("is-active")
+        guideV.classList.remove("is-visible")
+        guideH.classList.remove("is-visible")
+
+        // Commit final GPU translation into left/top once on drop
+        element.style.left = `${baseLeftCss + lastDx}px`
+        element.style.top = `${baseTopCss + lastDy}px`
+        element.style.transform = "none"
+
         element.classList.remove("dragging")
         document.body.classList.remove("is-dragging-widget")
         document.body.classList.remove("show-snap-grid")
@@ -512,7 +706,7 @@ export function makeDraggable(
           top: element.style.top,
           left: element.style.left,
           right: "auto",
-          transform: element.style.transform || "none",
+          transform: "none",
         })
 
         if (onDragEndCallback) onDragEndCallback(element)

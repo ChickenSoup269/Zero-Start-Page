@@ -7,7 +7,8 @@
 import { getSettings } from "../../services/state.js"
 import { trimMediaMemory } from "../../services/imageStore.js"
 
-let _perfMonitorStarted = false
+let _perfMonitorListenerBound = false
+let _perfMonitorRunning = false
 let _perfMonitorRafId = null
 let _perfAvgFrameMs = 16.7
 let _perfLagging = false
@@ -15,60 +16,103 @@ let _perfLastApply = 0
 let _lastMediaTrim = 0
 let _currentBgToken = 0
 
-export function ensurePerformanceMonitor() {
-  if (_perfMonitorStarted || typeof requestAnimationFrame !== "function") return
-  _perfMonitorStarted = true
+function hasActiveVisualEffect(settings) {
+  if (!settings) return false
+  return Boolean(
+    (settings.effect && settings.effect !== "none") ||
+    settings.gradientV2Active ||
+    settings.svgWaveActive ||
+    settings.silkActive ||
+    settings.lightPillarActive ||
+    settings.liquidEtherActive ||
+    settings.splashCursorActive,
+  )
+}
 
-  let lastFrame = performance.now()
-  const scheduleTick = () => {
-    if (_perfMonitorRafId === null && document.visibilityState === "visible") {
-      _perfMonitorRafId = requestAnimationFrame(tick)
-    }
-  }
-  const tick = (now) => {
+function stopPerformanceMonitor() {
+  _perfMonitorRunning = false
+  if (_perfMonitorRafId !== null) {
+    cancelAnimationFrame(_perfMonitorRafId)
     _perfMonitorRafId = null
-    if (document.visibilityState !== "visible") return
+  }
+}
 
-    const delta = now - lastFrame
-    lastFrame = now
+let _perfLastFrame = 0
 
-    if (delta > 0 && delta < 1000) {
-      _perfAvgFrameMs = _perfAvgFrameMs * 0.9 + delta * 0.1
-      const nextLagging = _perfAvgFrameMs > 34
-      if (nextLagging !== _perfLagging) {
-        _perfLagging = nextLagging
-        const settings = getSettings()
-        const nowMs = performance.now()
-        if (
-          settings.performanceMode === "auto" &&
-          nowMs - _perfLastApply > 3000 &&
-          typeof window.appApplySettings === "function"
-        ) {
-          _perfLastApply = nowMs
-          window.appApplySettings()
-        }
+function schedulePerfTick() {
+  if (
+    _perfMonitorRunning &&
+    _perfMonitorRafId === null &&
+    document.visibilityState === "visible"
+  ) {
+    _perfMonitorRafId = requestAnimationFrame(perfTick)
+  }
+}
+
+function perfTick(now) {
+  _perfMonitorRafId = null
+  if (!_perfMonitorRunning || document.visibilityState !== "visible") return
+
+  const settings = getSettings()
+  if (
+    (settings.performanceMode || "auto") !== "auto" ||
+    !hasActiveVisualEffect(settings)
+  ) {
+    stopPerformanceMonitor()
+    return
+  }
+
+  const delta = now - _perfLastFrame
+  _perfLastFrame = now
+
+  if (delta > 0 && delta < 1000) {
+    _perfAvgFrameMs = _perfAvgFrameMs * 0.9 + delta * 0.1
+    const nextLagging = _perfAvgFrameMs > 34
+    if (nextLagging !== _perfLagging) {
+      _perfLagging = nextLagging
+      const nowMs = performance.now()
+      if (
+        nowMs - _perfLastApply > 3000 &&
+        typeof window.appApplySettings === "function"
+      ) {
+        _perfLastApply = nowMs
+        window.appApplySettings()
       }
     }
-
-    scheduleTick()
   }
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      lastFrame = performance.now()
-      scheduleTick()
-    } else if (_perfMonitorRafId !== null) {
-      cancelAnimationFrame(_perfMonitorRafId)
-      _perfMonitorRafId = null
-    }
-  })
+  schedulePerfTick()
+}
 
-  scheduleTick()
+export function ensurePerformanceMonitor() {
+  if (_perfMonitorRunning || typeof requestAnimationFrame !== "function") return
+  _perfMonitorRunning = true
+  _perfLastFrame = performance.now()
+
+  if (!_perfMonitorListenerBound) {
+    _perfMonitorListenerBound = true
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        _perfLastFrame = performance.now()
+        schedulePerfTick()
+      } else if (_perfMonitorRafId !== null) {
+        cancelAnimationFrame(_perfMonitorRafId)
+        _perfMonitorRafId = null
+      }
+    })
+  }
+
+  schedulePerfTick()
 }
 
 export function getPerformanceProfile(settings) {
-  ensurePerformanceMonitor()
   const mode = settings.performanceMode || "auto"
+  if (mode === "auto" && hasActiveVisualEffect(settings)) {
+    ensurePerformanceMonitor()
+  } else {
+    stopPerformanceMonitor()
+    if (mode !== "auto") _perfLagging = false
+  }
   const saveData = navigator.connection?.saveData === true
   const lowCores =
     Number.isFinite(navigator.hardwareConcurrency) &&
