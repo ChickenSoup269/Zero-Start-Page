@@ -7141,7 +7141,7 @@ body.timer-focus-active {
 }
 
 .pomodoro-stats .pomodoro-icon {
-  color: #ff5252;
+  color: var(--accent-color, #ff5252);
   font-size: 0.8rem;
 }
 
@@ -7160,7 +7160,7 @@ body.quick-access-white .timer-container .pomodoro-stats {
 
 .timer-container.skin-white-blur .pomodoro-stats .pomodoro-icon,
 body.quick-access-white .timer-container .pomodoro-stats .pomodoro-icon {
-  color: #ef4444 !important;
+  color: var(--accent-color, #ef4444) !important;
 }
 
 .pomodoro-presets {
