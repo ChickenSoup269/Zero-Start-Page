@@ -9,7 +9,62 @@ import {
   getImageUrl,
   isIdbImage,
   isIdbMedia,
+  isIdbVideo,
 } from "../../services/imageStore.js"
+import { applyAccentTokens } from "../../boot/styles.js?v=hint-v2"
+
+const isVideoBackground = (value) => {
+  if (typeof value !== "string") return false
+  return (
+    /^data:video\//i.test(value) ||
+    isIdbVideo(value) ||
+    /\.(mp4|webm|mov|ogg)(?:[?#].*)?$/i.test(value) ||
+    value.includes("googlevideo")
+  )
+}
+
+const syncClockM3AccentPreview = (settings, color) => {
+  const style = settings.dateClockStyle || "default"
+  if (settings.clockStyleUseM3Accent?.[style] !== true) return
+  const rootStyle = getComputedStyle(document.documentElement)
+  const effectiveColor =
+    rootStyle.getPropertyValue("--accent-color").trim() || color
+  const effectiveRgb =
+    rootStyle.getPropertyValue("--accent-color-rgb").trim() || "255, 255, 255"
+  document.documentElement.style.setProperty(
+    "--clock-style-accent-color",
+    effectiveColor,
+  )
+  document.documentElement.style.setProperty(
+    "--clock-style-accent-rgb",
+    effectiveRgb,
+  )
+  const clockWrap = document.querySelector(".clock-date-wrap")
+  clockWrap?.style.setProperty("--accent-color", effectiveColor)
+  clockWrap?.style.setProperty("--accent-color-rgb", effectiveRgb)
+}
+
+const commitExtractedAccent = (color, { DOM, handleSettingUpdate, silent }) => {
+  const settings = getSettings()
+  const prevColor = String(settings.accentColor || "").toLowerCase()
+  const nextColor = String(color || "").toLowerCase()
+
+  if (DOM?.accentColorPicker) DOM.accentColorPicker.value = color
+  if (DOM?.accentColorHexInput) {
+    DOM.accentColorHexInput.value = color.toUpperCase()
+  }
+  document
+    .querySelectorAll(".accent-color-preset")
+    .forEach((button) => button.classList.remove("active"))
+
+  // Apply M3 tokens immediately instead of waiting for the next rAF applySettings pass
+  applyAccentTokens({ ...settings, accentColor: color })
+  syncClockM3AccentPreview(settings, color)
+
+  if (!silent || prevColor !== nextColor) {
+    handleSettingUpdate?.("accentColor", color)
+  }
+}
 
 const parseCssUrl = (value) => {
   if (!value || value === "none") return null
@@ -347,21 +402,39 @@ export async function pickAccentFromCurrentBackground(options = {}) {
   } catch (e) {
     // ignore and continue to sampling
   }
-  const videoColor = await waitForVideoFrameColor()
-  if (videoColor) return videoColor
+  const currentSettings = getSettings()
+  const bg = currentSettings?.background
+  const videoEl = document.getElementById("bg-video")
+  const hasVisibleVideo =
+    isVideoBackground(bg) ||
+    (!bg &&
+      videoEl &&
+      videoEl.style.display !== "none" &&
+      Boolean(videoEl.getAttribute("src")))
 
-  const layerSeed = pickColorFromCssText(getCurrentBackgroundImageUrl())
-  if (layerSeed) return layerSeed
+  if (hasVisibleVideo) {
+    const videoColor = await waitForVideoFrameColor()
+    if (videoColor) return videoColor
+  }
 
   const imageUrl = await getBackgroundImageSource()
-
   if (imageUrl) {
+    if (/^data:image\/svg\+xml/i.test(imageUrl)) {
+      const svgSeed = pickColorFromCssText(imageUrl)
+      if (svgSeed) return svgSeed
+    }
     try {
       const rgb = await extractAverageColor(imageUrl)
       if (rgb) return rgbToHexObject(rgb)
     } catch (err) {
       console.warn("Could not extract M3 accent from image background:", err)
     }
+  }
+
+  const currentLayerUrl = getCurrentBackgroundImageUrl()
+  if (currentLayerUrl && /^data:image\/svg\+xml/i.test(currentLayerUrl)) {
+    const layerSeed = pickColorFromCssText(currentLayerUrl)
+    if (layerSeed) return layerSeed
   }
 
   return getFallbackSeedColor() || (fallbackRandom ? getRandomHexColor() : null)
@@ -373,23 +446,19 @@ export async function applyAccentFromCurrentBackground(options = {}) {
     handleSettingUpdate,
     fallbackRandom = false,
     silent = false,
+    shouldApply = null,
   } = options
   const color = await pickAccentFromCurrentBackground({ fallbackRandom })
+  if (typeof shouldApply === "function" && !shouldApply()) {
+    return null
+  }
   if (!color) {
     if (!silent)
       console.warn("No suitable background color found for M3 accent")
     return null
   }
 
-  if (DOM?.accentColorPicker) DOM.accentColorPicker.value = color
-  if (DOM?.accentColorHexInput) {
-    DOM.accentColorHexInput.value = color.toUpperCase()
-  }
-  handleSettingUpdate?.("accentColor", color)
-  document
-    .querySelectorAll(".accent-color-preset")
-    .forEach((button) => button.classList.remove("active"))
-
+  commitExtractedAccent(color, { DOM, handleSettingUpdate, silent })
   return color
 }
 
@@ -446,12 +515,16 @@ export async function applyAccentFromMusicThumbnail(options = {}) {
     thumbnailUrl = getCurrentMusicThumbnailUrl(),
     fallbackRandom = false,
     silent = false,
+    shouldApply = null,
   } = options
 
   const color = await pickAccentFromMusicThumbnail({
     thumbnailUrl,
     fallbackRandom,
   })
+  if (typeof shouldApply === "function" && !shouldApply()) {
+    return null
+  }
 
   if (!color) {
     if (!silent) {
@@ -460,14 +533,6 @@ export async function applyAccentFromMusicThumbnail(options = {}) {
     return null
   }
 
-  if (DOM?.accentColorPicker) DOM.accentColorPicker.value = color
-  if (DOM?.accentColorHexInput) {
-    DOM.accentColorHexInput.value = color.toUpperCase()
-  }
-  handleSettingUpdate?.("accentColor", color)
-  document
-    .querySelectorAll(".accent-color-preset")
-    .forEach((button) => button.classList.remove("active"))
-
+  commitExtractedAccent(color, { DOM, handleSettingUpdate, silent })
   return color
 }

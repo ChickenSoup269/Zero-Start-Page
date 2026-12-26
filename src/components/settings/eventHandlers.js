@@ -100,6 +100,7 @@ import {
   applyAccentFromCurrentBackground,
   applyAccentFromMusicThumbnail,
 } from "./dynamicAccent.js"
+import { applyAccentTokens } from "../../boot/styles.js?v=hint-v2"
 import {
   loadGoogleFont,
   renderFontGrid,
@@ -957,7 +958,8 @@ export function setupGeneralEventHandlers(
   }
 
   // Event delegation for style presets grid to support user custom style presets
-  const stylePresetGrid = document.querySelector(".style-preset-grid")
+  const stylePresetGrid =
+    DOM.stylePresetGrid || document.querySelector(".style-preset-grid")
   if (stylePresetGrid) {
     stylePresetGrid.addEventListener("click", (e) => {
       const btn = e.target.closest(".style-preset-btn")
@@ -974,26 +976,17 @@ export function setupGeneralEventHandlers(
 
       if (prevPreset === "custom") {
         STYLE_PRESETS.custom = {}
-        const keysToTrack = Object.keys(STYLE_PRESETS.clean || {})
-        keysToTrack.forEach((k) => {
-          STYLE_PRESETS.custom[k] = currentSettings[k]
+        INTERFACE_STYLE_KEYS.forEach((k) => {
+          if (currentSettings[k] !== undefined) {
+            STYLE_PRESETS.custom[k] = currentSettings[k]
+          }
         })
       }
 
       applyInterfaceStylePreset(presetId)
 
-      const presetNames = {
-        clean: "Clean",
-        dock: "Dock",
-        macos: "macOS",
-        glass: "Glass",
-        compact: "Compact",
-        custom: "Custom",
-      }
       const presetName =
-        btn.querySelector(".style-preset-name")?.textContent ||
-        presetNames[presetId] ||
-        presetId
+        btn.querySelector(".style-preset-name")?.textContent?.trim() || presetId
       const i18n = geti18n()
       showToast(`${i18n.toast_style_preset || "Style preset"}: ${presetName}`, {
         type: "success",
@@ -2087,80 +2080,18 @@ export function setupGeneralEventHandlers(
     }
   }
 
-  const previewDefaultAccent = (color) => {
-    const root = document.documentElement
-    const rgb = hexToRgb(color)
-
-    root.style.setProperty("--accent-color", color)
-    root.style.setProperty("--accent-color-rgb", `${rgb.r}, ${rgb.g}, ${rgb.b}`)
-    root.style.setProperty("--accent-contrast-color", getContrastYIQ(color))
-    root.style.setProperty("--safe-accent", color)
-  }
-
-  const previewMaterialAccent = (color) => {
-    const scheme = buildMaterial3Scheme(
-      color,
-      getSettings().m3PaletteStyle || "tonalSpot",
-    )
-    const root = document.documentElement
-    const tokens = {
-      "--m3-seed": scheme.seed,
-      "--m3-primary": scheme.primary,
-      "--m3-on-primary": scheme.onPrimary,
-      "--m3-primary-container": scheme.primaryContainer,
-      "--m3-on-primary-container": scheme.onPrimaryContainer,
-      "--m3-secondary": scheme.secondary,
-      "--m3-on-secondary": scheme.onSecondary,
-      "--m3-secondary-container": scheme.secondaryContainer,
-      "--m3-on-secondary-container": scheme.onSecondaryContainer,
-      "--m3-tertiary": scheme.tertiary,
-      "--m3-on-tertiary": scheme.onTertiary,
-      "--m3-tertiary-container": scheme.tertiaryContainer,
-      "--m3-on-tertiary-container": scheme.onTertiaryContainer,
-      "--m3-surface": scheme.surface,
-      "--m3-on-surface": scheme.onSurface,
-      "--m3-surface-container-low": scheme.surfaceContainerLow,
-      "--m3-surface-container": scheme.surfaceContainer,
-      "--m3-surface-container-high": scheme.surfaceContainerHigh,
-      "--m3-surface-variant": scheme.surfaceVariant,
-      "--m3-on-surface-variant": scheme.onSurfaceVariant,
-      "--m3-outline": scheme.outline,
-      "--m3-outline-variant": scheme.outlineVariant,
-      "--m3-inverse-surface": scheme.inverseSurface,
-      "--m3-inverse-on-surface": scheme.inverseOnSurface,
-      "--m3-inverse-primary": scheme.inversePrimary,
-      "--m3-surface-tint": scheme.surfaceTint,
-      "--m3-primary-rgb": scheme.primaryRgb,
-    }
-
-    Object.entries(tokens).forEach(([token, value]) => {
-      root.style.setProperty(token, value)
-    })
-    root.style.setProperty("--accent-color", scheme.primary)
-    root.style.setProperty("--accent-color-rgb", scheme.primaryRgb)
-    root.style.setProperty("--accent-contrast-color", scheme.onPrimary)
-    root.style.setProperty("--safe-accent", scheme.inversePrimary)
-  }
-
   const previewAccent = (color) => {
-    const mode = getSettings().accentColorMode || "m3"
-    if (mode === "default") {
-      previewDefaultAccent(color)
-    } else {
-      previewMaterialAccent(color)
-    }
-
     const settings = getSettings()
+    applyAccentTokens({ ...settings, accentColor: color })
+
     const style = settings.dateClockStyle || "default"
     if (settings.clockStyleUseM3Accent?.[style] === true) {
+      const rootStyle = getComputedStyle(document.documentElement)
       const effectiveColor =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--accent-color")
-          .trim() || color
+        rootStyle.getPropertyValue("--accent-color").trim() || color
       const effectiveRgb =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--accent-color-rgb")
-          .trim() || "255, 255, 255"
+        rootStyle.getPropertyValue("--accent-color-rgb").trim() ||
+        "255, 255, 255"
       document.documentElement.style.setProperty(
         "--clock-style-accent-color",
         effectiveColor,
@@ -2169,12 +2100,9 @@ export function setupGeneralEventHandlers(
         "--clock-style-accent-rgb",
         effectiveRgb,
       )
-      document
-        .querySelector(".clock-date-wrap")
-        ?.style.setProperty("--accent-color", effectiveColor)
-      document
-        .querySelector(".clock-date-wrap")
-        ?.style.setProperty("--accent-color-rgb", effectiveRgb)
+      const clockWrap = document.querySelector(".clock-date-wrap")
+      clockWrap?.style.setProperty("--accent-color", effectiveColor)
+      clockWrap?.style.setProperty("--accent-color-rgb", effectiveRgb)
     }
   }
 
@@ -2211,13 +2139,16 @@ export function setupGeneralEventHandlers(
     previewAccent(DOM.accentColorPicker.value)
   })
 
-  DOM.accentColorPicker.addEventListener("change", () => {
+  DOM.accentColorPicker.addEventListener("input", () => {
     const val = DOM.accentColorPicker.value
     previewAccent(val)
     updateAccentHexInput(val)
   })
   DOM.accentColorPicker.addEventListener("change", () => {
-    handleSettingUpdate("accentColor", DOM.accentColorPicker.value)
+    const val = DOM.accentColorPicker.value
+    previewAccent(val)
+    updateAccentHexInput(val)
+    handleSettingUpdate("accentColor", val)
   })
 
   if (DOM.accentColorHexInput) {
@@ -2318,7 +2249,7 @@ export function setupGeneralEventHandlers(
     })
   }
 
-  DOM.m3AutoBgToggle?.addEventListener("change", async () => {
+  DOM.m3AutoBgToggle?.addEventListener("change", () => {
     const enabled = DOM.m3AutoBgToggle.checked === true
     updateSetting("m3AutoAccentFromBg", enabled)
     // Mutually exclusive: turn off auto music when auto background is enabled
@@ -2326,21 +2257,20 @@ export function setupGeneralEventHandlers(
       updateSetting("m3AutoAccentFromMusic", false)
       if (DOM.m3AutoMusicToggle) DOM.m3AutoMusicToggle.checked = false
     }
-    saveSettings()
+    saveSettings(true)
     if (enabled) {
-      ;[0, 650, 1400].forEach((delay) => {
-        setTimeout(() => {
-          if (getSettings().m3AutoAccentFromBg !== true) return
-          applyAccentFromCurrentBackground({
-            DOM,
-            handleSettingUpdate,
-            fallbackRandom: false,
-            silent: true,
-          }).catch((err) => {
-            console.warn("Initial auto M3 accent update failed:", err)
-          })
-        }, delay)
-      })
+      if (typeof window.appScheduleAutoAccentUpdate === "function") {
+        window.appScheduleAutoAccentUpdate()
+      } else {
+        applyAccentFromCurrentBackground({
+          DOM,
+          handleSettingUpdate,
+          fallbackRandom: false,
+          silent: true,
+        }).catch((err) => {
+          console.warn("Initial auto M3 accent update failed:", err)
+        })
+      }
     }
   })
 

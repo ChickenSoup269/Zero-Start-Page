@@ -184,10 +184,99 @@ export function hexToRgb(hex) {
   return { r, g, b }
 }
 
+const AVERAGE_COLOR_CACHE_LIMIT = 24
+const _averageColorCache = new Map()
+
+const sampleAverageColorFromPixels = (data) => {
+  let r = 0,
+    g = 0,
+    b = 0,
+    count = 0
+  let relaxedR = 0,
+    relaxedG = 0,
+    relaxedB = 0,
+    relaxedCount = 0
+
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = data[i + 3]
+    if (alpha < 20) continue
+
+    const pr = data[i]
+    const pg = data[i + 1]
+    const pb = data[i + 2]
+    const max = Math.max(pr, pg, pb)
+    const min = Math.min(pr, pg, pb)
+    const saturation = max === 0 ? 0 : (max - min) / max
+
+    // Primary pass: M3 favors vibrant mid-tone pixels
+    if (saturation > 0.2 && max > 50 && max < 240) {
+      r += pr
+      g += pg
+      b += pb
+      count++
+    }
+    // Relaxed pass: handle pastel, moody, or low-saturation wallpapers better
+    if (saturation > 0.08 && max > 28 && max < 250) {
+      relaxedR += pr
+      relaxedG += pg
+      relaxedB += pb
+      relaxedCount++
+    }
+  }
+
+  if (count > 0) {
+    return {
+      r: Math.round(r / count),
+      g: Math.round(g / count),
+      b: Math.round(b / count),
+    }
+  }
+  if (relaxedCount > 0) {
+    return {
+      r: Math.round(relaxedR / relaxedCount),
+      g: Math.round(relaxedG / relaxedCount),
+      b: Math.round(relaxedB / relaxedCount),
+    }
+  }
+  return null
+}
+
+const getCachedAverageColor = (src) => {
+  if (typeof src !== "string" || src.length > 2048) return null
+  if (!_averageColorCache.has(src)) return null
+  const value = _averageColorCache.get(src)
+  // Refresh LRU order
+  _averageColorCache.delete(src)
+  _averageColorCache.set(src, value)
+  return value
+}
+
+const setCachedAverageColor = (src, rgb) => {
+  if (typeof src !== "string" || src.length > 2048 || !rgb) return
+  if (_averageColorCache.has(src)) {
+    _averageColorCache.delete(src)
+  } else if (_averageColorCache.size >= AVERAGE_COLOR_CACHE_LIMIT) {
+    const oldestKey = _averageColorCache.keys().next().value
+    if (oldestKey !== undefined) _averageColorCache.delete(oldestKey)
+  }
+  _averageColorCache.set(src, rgb)
+}
+
 export function extractAverageColor(imageSrc) {
   return new Promise(async (resolve, reject) => {
     if (!imageSrc) return reject("No image source")
-    let actualSrc = imageSrc
+    const actualSrc = imageSrc
+
+    const cached = getCachedAverageColor(actualSrc)
+    if (cached) {
+      resolve(cached)
+      return
+    }
+
+    const resolveWithCache = (rgb) => {
+      setCachedAverageColor(actualSrc, rgb)
+      resolve(rgb)
+    }
 
     // Try fetch + blob + createImageBitmap first to bypass CORS in extension context
     try {
@@ -195,42 +284,24 @@ export function extractAverageColor(imageSrc) {
       if (res.ok) {
         const blob = await res.blob()
         const bitmap = await createImageBitmap(blob)
-        const canvas = document.createElement("canvas")
-        canvas.width = 64
-        canvas.height = 64
-        const ctx = canvas.getContext("2d", { willReadFrequently: true })
-        ctx.drawImage(bitmap, 0, 0, 64, 64)
-        const data = ctx.getImageData(0, 0, 64, 64).data
-        let r = 0,
-          g = 0,
-          b = 0,
-          count = 0
-        for (let i = 0; i < data.length; i += 4) {
-          const pr = data[i],
-            pg = data[i + 1],
-            pb = data[i + 2]
-          const max = Math.max(pr, pg, pb)
-          const min = Math.min(pr, pg, pb)
-          const saturation = max === 0 ? 0 : (max - min) / max
-          if (saturation > 0.2 && max > 50 && max < 240) {
-            r += pr
-            g += pg
-            b += pb
-            count++
+        try {
+          const canvas = document.createElement("canvas")
+          canvas.width = 64
+          canvas.height = 64
+          const ctx = canvas.getContext("2d", { willReadFrequently: true })
+          ctx.drawImage(bitmap, 0, 0, 64, 64)
+          const data = ctx.getImageData(0, 0, 64, 64).data
+          const picked = sampleAverageColorFromPixels(data)
+          if (picked) {
+            resolveWithCache(picked)
+            return
           }
-        }
-        if (count > 0) {
-          resolve({
-            r: Math.round(r / count),
-            g: Math.round(g / count),
-            b: Math.round(b / count),
-          })
-          return
-        } else {
           ctx.drawImage(bitmap, 0, 0, 1, 1)
           const backup = ctx.getImageData(0, 0, 1, 1).data
-          resolve({ r: backup[0], g: backup[1], b: backup[2] })
+          resolveWithCache({ r: backup[0], g: backup[1], b: backup[2] })
           return
+        } finally {
+          bitmap.close?.()
         }
       }
     } catch (e) {
@@ -242,52 +313,24 @@ export function extractAverageColor(imageSrc) {
     img.onload = () => {
       const canvas = document.createElement("canvas")
       const ctx = canvas.getContext("2d", { willReadFrequently: true })
-      // Use a larger sample to find a vibrant color
       canvas.width = 64
       canvas.height = 64
       ctx.drawImage(img, 0, 0, 64, 64)
       try {
         const data = ctx.getImageData(0, 0, 64, 64).data
-        let r = 0,
-          g = 0,
-          b = 0
-        let count = 0
-
-        for (let i = 0; i < data.length; i += 4) {
-          // Skip overly bright or overly dark pixels, or grayish
-          const pr = data[i],
-            pg = data[i + 1],
-            pb = data[i + 2]
-          const max = Math.max(pr, pg, pb)
-          const min = Math.min(pr, pg, pb)
-          const saturation = max === 0 ? 0 : (max - min) / max
-
-          // M3 favors vibrant colors
-          if (saturation > 0.2 && max > 50 && max < 240) {
-            r += pr
-            g += pg
-            b += pb
-            count++
-          }
+        const picked = sampleAverageColorFromPixels(data)
+        if (picked) {
+          resolveWithCache(picked)
+          return
         }
-
-        if (count > 0) {
-          resolve({
-            r: Math.round(r / count),
-            g: Math.round(g / count),
-            b: Math.round(b / count),
-          })
-        } else {
-          // Fallback to 1x1 average if no vibrant color found
-          ctx.drawImage(img, 0, 0, 1, 1)
-          const backup = ctx.getImageData(0, 0, 1, 1).data
-          resolve({ r: backup[0], g: backup[1], b: backup[2] })
-        }
+        ctx.drawImage(img, 0, 0, 1, 1)
+        const backup = ctx.getImageData(0, 0, 1, 1).data
+        resolveWithCache({ r: backup[0], g: backup[1], b: backup[2] })
       } catch (e) {
         reject(e)
       }
     }
-    img.onerror = (e) => reject("Failed to load image for color extraction")
+    img.onerror = () => reject("Failed to load image for color extraction")
     img.src = actualSrc
   })
 }

@@ -330,6 +330,7 @@ export const INTERFACE_STYLE_KEYS = new Set([
   "bookmarkMacosHover",
   "bookmarkFontSize",
   "bookmarkIconSize",
+  "bookmarkGroupTextWidth",
   "bookmarkGap",
   "bookmarkTextColor",
   "bookmarkBgColor",
@@ -386,8 +387,8 @@ export const applyInterfaceStylePreset = (presetId, { updateSettingsInputs, appl
   Object.entries(preset).forEach(([key, value]) => updateSetting(key, value))
   updateSetting("interfaceStylePreset", presetId)
   saveSettings(true)
-  updateSettingsInputs()
-  applySettings()
+  if (typeof updateSettingsInputs === "function") updateSettingsInputs()
+  if (typeof applySettings === "function") applySettings()
   renderBookmarks()
   setStylePresetActive(presetId)
   if (preset.musicBarStyle !== undefined) {

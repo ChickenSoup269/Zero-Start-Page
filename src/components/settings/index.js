@@ -283,20 +283,45 @@ export async function initSettings() {
     runWhenIdle(renderSettingsGalleries, 600)
   }
 
+  let autoAccentRunId = 0
+  let autoAccentRetryTimer = null
+
   const scheduleAutoAccentUpdate = () => {
-    ;[120, 650, 1400].forEach((delay) => {
-      setTimeout(() => {
-        if (getSettings().m3AutoAccentFromBg !== true) return
-        applyAccentFromCurrentBackground({
+    if (getSettings().m3AutoAccentFromBg !== true) return
+
+    const runId = ++autoAccentRunId
+    if (autoAccentRetryTimer) {
+      clearTimeout(autoAccentRetryTimer)
+      autoAccentRetryTimer = null
+    }
+
+    const isStale = () =>
+      runId !== autoAccentRunId || getSettings().m3AutoAccentFromBg !== true
+
+    const attempt = async (retryDelay = 0) => {
+      if (isStale()) return
+      try {
+        const color = await applyAccentFromCurrentBackground({
           DOM: DOM_EXPORTS,
           handleSettingUpdate,
           fallbackRandom: false,
           silent: true,
-        }).catch((err) => {
-          console.warn("Auto M3 accent update failed:", err)
+          shouldApply: () => !isStale(),
         })
-      }, delay)
-    })
+        if (!color && !isStale() && retryDelay > 0) {
+          autoAccentRetryTimer = setTimeout(() => {
+            autoAccentRetryTimer = null
+            attempt(0)
+          }, retryDelay)
+        }
+      } catch (err) {
+        console.warn("Auto M3 accent update failed:", err)
+      }
+    }
+
+    // Run immediately on the next microtask so background updates feel instant;
+    // retry once only if extraction returned null (e.g. remote image / video still loading).
+    Promise.resolve().then(() => attempt(450))
   }
 
   const scheduleMusicAutoAccentUpdate = (thumbnailUrl) => {
@@ -500,6 +525,9 @@ export async function initSettings() {
         if (!skipSave) saveSettings(true)
         applySettings()
         updateSettingsInputs()
+        if (getSettings().m3AutoAccentFromBg === true) {
+          scheduleAutoAccentUpdate()
+        }
         return
       }
     }
@@ -1056,6 +1084,7 @@ export async function initSettings() {
       !skipSave &&
       (animatedBackgroundKeys.includes(key) ||
         key === "background" ||
+        key === "accentColor" ||
         key === "effect" ||
         key === "splashCursorDarkBg" ||
         isGradient)
@@ -1120,6 +1149,10 @@ export async function initSettings() {
   const updateSettingsInputs = createUpdateSettingsInputs(effects)
   effects.updateSettingsInputs = updateSettingsInputs
   applySettings()
+
+  if (getSettings().m3AutoAccentFromBg === true) {
+    scheduleAutoAccentUpdate()
+  }
 
   ctx.applySettings = applySettings
   ctx.updateSettingsInputs = updateSettingsInputs

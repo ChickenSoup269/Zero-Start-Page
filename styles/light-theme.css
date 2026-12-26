@@ -271,12 +271,71 @@ body.scard-bg-light .settings-sidebar .setting-hint {
 }
 
 body.scard-bg-light .settings-sidebar .theme-scope-chip .chip-label {
+  background: var(--lt-subtle);
+  border-color: var(--lt-border);
   color: var(--lt-fg);
+}
+
+body.scard-bg-light .settings-sidebar .theme-scope-chip input[type="checkbox"]:checked + .chip-label {
+  background: #111418;
+  border-color: #111418;
+  color: #ffffff;
+}
+
+body.scard-bg-light .settings-sidebar .theme-scope-chip input[type="checkbox"]:checked + .chip-label i {
+  color: #ffffff;
 }
 
 body.scard-bg-light .settings-sidebar .theme-scope-accordion,
 body.scard-bg-light .settings-sidebar .theme-scope-summary {
+  background: var(--lt-canvas);
+  border-color: var(--lt-border);
   color: var(--lt-fg);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content > .settings-card {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--lt-border);
+  box-shadow: none;
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content > .settings-card:last-child {
+  border-bottom: 0;
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .theme-scope-summary-right small,
+body.scard-bg-light .settings-sidebar .themes-section-content .themes-empty-hint {
+  color: var(--lt-muted);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .style-preset-name,
+body.scard-bg-light .settings-sidebar .themes-section-content .themes-empty-title,
+body.scard-bg-light .settings-sidebar .themes-section-content .theme-item:hover .theme-name {
+  color: var(--lt-fg);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .themes-empty-state {
+  background: var(--lt-subtle);
+  border-color: var(--lt-border);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .style-save-btn,
+body.scard-bg-light .settings-sidebar .themes-section-content .theme-create-btn,
+body.scard-bg-light .settings-sidebar .themes-section-content .themes-empty-cta {
+  background: var(--lt-accent-subtle);
+  border-color: var(--accent-color, #0969da);
+  color: var(--lt-fg);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .theme-store-link {
+  background: var(--lt-canvas);
+  border-color: var(--lt-border);
+  color: var(--lt-fg);
+}
+
+body.scard-bg-light .settings-sidebar .themes-section-content .theme-store-link:hover {
+  background: var(--lt-subtle);
 }
 
 /* ── 7. Badges & value chips ────────────────────────────────────────────── */

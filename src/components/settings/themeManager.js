@@ -9,36 +9,133 @@ import { showAlert, showConfirm } from "../../utils/dialog.js"
 import { showToast } from "../../utils/toast.js"
 import { renderBookmarks } from "../bookmarks.js?v=autohide-v5"
 import { geti18n } from "../../services/i18n.js"
+import { escapeHtml } from "../../utils/strings.js"
+import { INTERFACE_STYLE_KEYS as INTERFACE_STYLE_KEY_SET } from "./stylePresets.js?v=b5"
 
-export const INTERFACE_STYLE_KEYS = [
-  "bookmarkLayout",
-  "bookmarkLayoutBgStyle",
-  "bookmarkLayoutBgColor",
-  "bookmarkItemStyle",
-  "bookmarkHideText",
-  "bookmarkHideBg",
-  "bookmarkHideScrollbar",
-  "bookmarkMacosHover",
-  "bookmarkFontSize",
-  "bookmarkIconSize",
-  "bookmarkGroupTextWidth",
-  "bookmarkGap",
-  "bookmarkTextColor",
-  "bookmarkBgColor",
-  "bookmarkBgOpacity",
-  "bookmarkGroupBgColor",
-  "bookmarkGroupBgOpacity",
-  "bookmarkGroupTextColor",
-  "bookmarkGroupAutoTextContrast",
-  "bookmarkGroupFontSize",
-  "bookmarkGroupBorderRadius",
-  "bookmarkShadowColor",
-  "bookmarkShadowOpacity",
-  "bookmarkShadowBlur",
-  "musicBarStyle",
-  "musicPlayerSkin",
-  "musicPlayerUseDefaultColor",
-]
+export const INTERFACE_STYLE_KEYS = [...INTERFACE_STYLE_KEY_SET]
+
+const DEFAULT_VISIBLE_THEMES = 6
+
+const sanitizeFaIcon = (icon, fallback = "fa-palette") => {
+  if (typeof icon !== "string") return fallback
+  const trimmed = icon.trim()
+  return /^fa-[a-z0-9-]+$/i.test(trimmed) ? trimmed : fallback
+}
+
+const getThemeDataByKey = (themeKey) => {
+  if (!themeKey) return null
+  if (THEMES[themeKey]) return THEMES[themeKey]
+  if (themeKey.startsWith("user-")) {
+    const userThemes = getSettings().userThemes || []
+    const userTheme = userThemes.find((t) => t.id === themeKey)
+    return userTheme?.snapshot || null
+  }
+  return null
+}
+
+const getActiveThemeFilter = () => {
+  const activePill = document.querySelector(
+    "#theme-category-filter-bar .theme-filter-pill.active",
+  )
+  return activePill?.getAttribute("data-theme-filter") || "all"
+}
+
+const syncThemesEmptyState = (DOM, filterCategory, visibleMatchCount) => {
+  if (!DOM.themesGrid) return
+  let emptyEl = DOM.themesGrid.querySelector(".themes-empty-state")
+
+  if (visibleMatchCount > 0) {
+    if (emptyEl) emptyEl.remove()
+    return
+  }
+
+  const i18n = geti18n()
+  if (!emptyEl) {
+    emptyEl = document.createElement("div")
+    emptyEl.className = "themes-empty-state"
+    DOM.themesGrid.appendChild(emptyEl)
+  }
+
+  if (filterCategory === "custom") {
+    emptyEl.innerHTML = `
+      <span class="themes-empty-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+      <span class="themes-empty-title">${escapeHtml(i18n.themes_custom_empty_title || "No custom themes yet")}</span>
+      <span class="themes-empty-hint">${escapeHtml(i18n.themes_custom_empty_hint || "Save your current colors, effects, clock and background as a reusable theme.")}</span>
+      <button type="button" class="secondary-btn themes-empty-cta" data-action="create-theme">
+        <i class="fa-solid fa-plus"></i> <span>${escapeHtml(i18n.save_current_theme || "Create Theme")}</span>
+      </button>
+    `
+  } else {
+    emptyEl.innerHTML = `
+      <span class="themes-empty-icon"><i class="fa-solid fa-palette"></i></span>
+      <span class="themes-empty-title">${escapeHtml(i18n.themes_empty_filter || "No themes match this category")}</span>
+    `
+  }
+}
+
+const syncShowAllThemesButton = (DOM, matchingCount) => {
+  const showAllThemesBtn = document.getElementById("themes-show-all-btn")
+  if (!showAllThemesBtn || !DOM.themesGrid) return
+
+  const filterCategory = getActiveThemeFilter()
+  const needsToggle =
+    filterCategory === "all" && matchingCount > DEFAULT_VISIBLE_THEMES
+  showAllThemesBtn.hidden = !needsToggle
+
+  if (!needsToggle) return
+
+  const isExpanded = DOM.themesGrid.classList.contains("show-all")
+  const icon = showAllThemesBtn.querySelector("i")
+  const textSpan = showAllThemesBtn.querySelector("span")
+  const i18n = geti18n()
+
+  if (icon) {
+    icon.className = isExpanded
+      ? "fa-solid fa-chevron-up"
+      : "fa-solid fa-chevron-down"
+  }
+
+  if (textSpan) {
+    if (isExpanded) {
+      textSpan.setAttribute("data-i18n", "themes_show_less")
+      textSpan.textContent = i18n.themes_show_less || "Show less"
+    } else {
+      textSpan.setAttribute("data-i18n", "themes_show_all")
+      const template = i18n.themes_show_all || "Show all ({count})"
+      textSpan.textContent = template.replace("{count}", matchingCount)
+    }
+  }
+}
+
+const syncThemesView = (DOM, filterCategory = getActiveThemeFilter()) => {
+  if (!DOM.themesGrid) return
+
+  const themeItems = DOM.themesGrid.querySelectorAll(".theme-item")
+  let matchingCount = 0
+
+  themeItems.forEach((item) => {
+    let matches = true
+    if (filterCategory === "custom") {
+      matches = Boolean(item.dataset.theme?.startsWith("user-"))
+    } else if (filterCategory !== "all") {
+      const itemCategories = (item.getAttribute("data-category") || "")
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean)
+      matches = itemCategories.includes(filterCategory)
+    }
+
+    item.classList.toggle("theme-filter-hidden", !matches)
+    if (matches) matchingCount++
+  })
+
+  if (filterCategory !== "all") {
+    DOM.themesGrid.classList.add("show-all")
+  }
+
+  syncThemesEmptyState(DOM, filterCategory, matchingCount)
+  syncShowAllThemesButton(DOM, matchingCount)
+}
 
 const THEMES = {
   default: {
@@ -629,18 +726,13 @@ export function initThemeManager(
   // Load and render user styles
   renderUserStyles(DOM, handleSettingUpdate, updateSettingsInputs)
 
-  const themeItems = DOM.themesGrid.querySelectorAll(".theme-item")
   const currentTheme = getSettings().theme
 
   const updateActiveUI = (selectedTheme) => {
     // Refresh items as they might have changed after rendering user themes
     const allItems = DOM.themesGrid.querySelectorAll(".theme-item")
     allItems.forEach((item) => {
-      if (item.dataset.theme === selectedTheme) {
-        item.classList.add("active")
-      } else {
-        item.classList.remove("active")
-      }
+      item.classList.toggle("active", item.dataset.theme === selectedTheme)
     })
   }
 
@@ -649,16 +741,25 @@ export function initThemeManager(
     updateActiveUI(currentTheme)
   }
 
-  // Use event delegation for themes grid to handle dynamic user themes
+  // Use event delegation for themes grid to handle dynamic user themes and empty-state CTA
   DOM.themesGrid.addEventListener("click", (e) => {
     e.stopPropagation()
+
+    if (e.target.closest("[data-action='create-theme']")) {
+      if (DOM.saveThemeModal) {
+        DOM.saveThemeModal.classList.add("open")
+        DOM.customThemeNameInput?.focus()
+      }
+      return
+    }
+
     const themeItem = e.target.closest(".theme-item")
     if (!themeItem) return
 
     // Handle delete button
     if (e.target.closest(".delete-theme-btn")) {
       const themeKey = themeItem.dataset.theme
-      if (themeKey.startsWith("user-")) {
+      if (themeKey?.startsWith("user-")) {
         deleteUserTheme(
           themeKey,
           DOM,
@@ -679,12 +780,7 @@ export function initThemeManager(
       return
     }
 
-    let themeData = THEMES[themeKey]
-    if (!themeData && themeKey.startsWith("user-")) {
-      const userThemes = getSettings().userThemes || []
-      const userTheme = userThemes.find((t) => t.id === themeKey)
-      if (userTheme) themeData = userTheme.snapshot
-    }
+    const themeData = getThemeDataByKey(themeKey)
 
     if (themeData) {
       // Before applying the very first theme in a sequence, take a snapshot of current settings
@@ -727,14 +823,7 @@ export function initThemeManager(
   ]
 
   const reapplyActiveThemeIfAny = () => {
-    const currentTheme = getSettings().theme
-    if (!currentTheme) return
-    let themeData = THEMES[currentTheme]
-    if (!themeData && currentTheme.startsWith("user-")) {
-      const userThemes = getSettings().userThemes || []
-      const userTheme = userThemes.find((t) => t.id === currentTheme)
-      if (userTheme) themeData = userTheme.snapshot
-    }
+    const themeData = getThemeDataByKey(getSettings().theme)
     if (themeData) {
       applyTheme(themeData, updateSettingsInputs)
     }
@@ -766,33 +855,6 @@ export function initThemeManager(
 
   // Show All / Show Less Themes toggle button
   const showAllThemesBtn = document.getElementById("themes-show-all-btn")
-  const updateShowAllButtonText = () => {
-    if (!showAllThemesBtn || !DOM.themesGrid) return
-    const allCount = DOM.themesGrid.querySelectorAll(
-      ".theme-item:not(.theme-filter-hidden)",
-    ).length
-    const isExpanded = DOM.themesGrid.classList.contains("show-all")
-    const icon = showAllThemesBtn.querySelector("i")
-    const textSpan = showAllThemesBtn.querySelector("span")
-    const i18n = geti18n()
-
-    if (icon) {
-      icon.className = isExpanded
-        ? "fa-solid fa-chevron-up"
-        : "fa-solid fa-chevron-down"
-    }
-
-    if (textSpan) {
-      if (isExpanded) {
-        textSpan.setAttribute("data-i18n", "themes_show_less")
-        textSpan.textContent = i18n.themes_show_less || "Show less"
-      } else {
-        textSpan.setAttribute("data-i18n", "themes_show_all")
-        const template = i18n.themes_show_all || "Show all ({count})"
-        textSpan.textContent = template.replace("{count}", allCount)
-      }
-    }
-  }
 
   // Theme Category Filter Pills (Appearance 2.0)
   const categoryFilterBar = document.getElementById("theme-category-filter-bar")
@@ -862,50 +924,44 @@ export function initThemeManager(
       })
 
       const filterCategory = pill.getAttribute("data-theme-filter") || "all"
-      const themeItems = DOM.themesGrid.querySelectorAll(".theme-item")
-
-      themeItems.forEach((item) => {
-        if (filterCategory === "all") {
-          item.classList.remove("theme-filter-hidden")
-        } else if (filterCategory === "custom") {
-          const isCustom = item.dataset.theme?.startsWith("user-")
-          item.classList.toggle("theme-filter-hidden", !isCustom)
-        } else {
-          const itemCategories = (item.getAttribute("data-category") || "")
-            .split(",")
-            .map((c) => c.trim())
-          const matches = itemCategories.includes(filterCategory)
-          item.classList.toggle("theme-filter-hidden", !matches)
-        }
-      })
-
-      // When filtering, automatically show all matching items in the filtered category
-      if (filterCategory !== "all") {
-        DOM.themesGrid.classList.add("show-all")
-      }
-      updateShowAllButtonText()
+      syncThemesView(DOM, filterCategory)
     })
   }
 
   if (showAllThemesBtn) {
-    updateShowAllButtonText()
+    syncThemesView(DOM)
     showAllThemesBtn.addEventListener("click", () => {
       DOM.themesGrid.classList.toggle("show-all")
-      updateShowAllButtonText()
+      syncThemesView(DOM)
     })
+  } else {
+    syncThemesView(DOM)
+  }
+
+  const openModal = (modal, input) => {
+    if (!modal) return
+    modal.classList.add("open")
+    if (input) {
+      requestAnimationFrame(() => input.focus())
+    }
+  }
+
+  const closeModal = (modal) => {
+    if (!modal) return
+    modal.classList.remove("open")
   }
 
   // Save current theme button
   if (DOM.saveCurrentThemeBtn) {
     DOM.saveCurrentThemeBtn.addEventListener("click", () => {
-      if (DOM.saveThemeModal) DOM.saveThemeModal.classList.add("open")
+      openModal(DOM.saveThemeModal, DOM.customThemeNameInput)
     })
   }
 
   // Save current style button
   if (DOM.saveCurrentStyleBtn) {
     DOM.saveCurrentStyleBtn.addEventListener("click", () => {
-      if (DOM.saveStyleModal) DOM.saveStyleModal.classList.add("open")
+      openModal(DOM.saveStyleModal, DOM.customStyleNameInput)
     })
   }
 
@@ -934,22 +990,34 @@ export function initThemeManager(
   // Close theme modal
   if (DOM.closeSaveThemeModalBtn) {
     DOM.closeSaveThemeModalBtn.addEventListener("click", () => {
-      if (DOM.saveThemeModal) DOM.saveThemeModal.classList.remove("open")
+      closeModal(DOM.saveThemeModal)
     })
   }
 
   // Close style modal
   if (DOM.closeSaveStyleModalBtn) {
     DOM.closeSaveStyleModalBtn.addEventListener("click", () => {
-      if (DOM.saveStyleModal) DOM.saveStyleModal.classList.remove("open")
+      closeModal(DOM.saveStyleModal)
     })
   }
 
+  // Escape key support for closing open save modals
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return
+    if (DOM.saveThemeModal?.classList.contains("open")) {
+      closeModal(DOM.saveThemeModal)
+    }
+    if (DOM.saveStyleModal?.classList.contains("open")) {
+      closeModal(DOM.saveStyleModal)
+    }
+  })
+
   // Confirm save theme logic
   const handleConfirmSave = () => {
+    if (!DOM.customThemeNameInput) return
     const name = DOM.customThemeNameInput.value.trim() || "My Theme"
-    const activeIcon = DOM.themeIconGrid.querySelector(".icon-option.active")
-    const icon = activeIcon ? activeIcon.dataset.icon : "fa-palette"
+    const activeIcon = DOM.themeIconGrid?.querySelector(".icon-option.active")
+    const icon = sanitizeFaIcon(activeIcon?.dataset.icon, "fa-palette")
 
     const success = saveUserTheme(
       name,
@@ -960,7 +1028,7 @@ export function initThemeManager(
     )
 
     if (success) {
-      if (DOM.saveThemeModal) DOM.saveThemeModal.classList.remove("open")
+      closeModal(DOM.saveThemeModal)
       DOM.customThemeNameInput.value = ""
     }
   }
@@ -976,16 +1044,8 @@ export function initThemeManager(
         throw new Error("customStyleNameInput is not defined in DOM")
       }
       const name = DOM.customStyleNameInput.value.trim() || "My Style"
-
-      let icon = "fa-bookmark"
-      if (DOM.styleIconGrid) {
-        const activeIcon = DOM.styleIconGrid.querySelector(
-          ".icon-option.active",
-        )
-        if (activeIcon && activeIcon.dataset.icon) {
-          icon = activeIcon.dataset.icon
-        }
-      }
+      const activeIcon = DOM.styleIconGrid?.querySelector(".icon-option.active")
+      const icon = sanitizeFaIcon(activeIcon?.dataset.icon, "fa-bookmark")
 
       const success = saveUserStyle(
         name,
@@ -996,12 +1056,15 @@ export function initThemeManager(
       )
 
       if (success) {
-        if (DOM.saveStyleModal) DOM.saveStyleModal.classList.remove("open")
+        closeModal(DOM.saveStyleModal)
         DOM.customStyleNameInput.value = ""
       }
     } catch (err) {
       console.error("Error in handleConfirmSaveStyle:", err)
-      showAlert("Lỗi khi lưu Style: " + err.message)
+      const i18n = geti18n()
+      showAlert(
+        `${i18n.error_save_style || "Failed to save style"}: ${err.message}`,
+      )
     }
   }
 
@@ -1031,7 +1094,7 @@ export function initThemeManager(
   if (DOM.saveThemeModal) {
     DOM.saveThemeModal.addEventListener("click", (e) => {
       if (e.target === DOM.saveThemeModal) {
-        DOM.saveThemeModal.classList.remove("open")
+        closeModal(DOM.saveThemeModal)
       }
     })
   }
@@ -1040,31 +1103,36 @@ export function initThemeManager(
   if (DOM.saveStyleModal) {
     DOM.saveStyleModal.addEventListener("click", (e) => {
       if (e.target === DOM.saveStyleModal) {
-        DOM.saveStyleModal.classList.remove("open")
+        closeModal(DOM.saveStyleModal)
       }
     })
   }
 
-  // Handle delete style button clicks (event delegation)
+  // Handle delete style button clicks & keyboard activation (event delegation)
+  const triggerDeleteStyle = (deleteBtn) => {
+    const styleBtn = deleteBtn.closest(".style-preset-btn")
+    const styleId = styleBtn?.dataset.stylePreset
+    if (styleId && styleId.startsWith("user-style-")) {
+      deleteUserStyle(styleId, DOM, handleSettingUpdate, updateSettingsInputs)
+    }
+  }
+
   if (DOM.stylePresetGrid) {
     DOM.stylePresetGrid.addEventListener("click", (e) => {
       const deleteBtn = e.target.closest(".delete-style-btn")
-      if (deleteBtn) {
-        e.stopPropagation()
-        e.preventDefault()
-        const styleBtn = deleteBtn.closest(".style-preset-btn")
-        if (styleBtn) {
-          const styleId = styleBtn.dataset.stylePreset
-          if (styleId && styleId.startsWith("user-style-")) {
-            deleteUserStyle(
-              styleId,
-              DOM,
-              handleSettingUpdate,
-              updateSettingsInputs,
-            )
-          }
-        }
-      }
+      if (!deleteBtn) return
+      e.stopPropagation()
+      e.preventDefault()
+      triggerDeleteStyle(deleteBtn)
+    })
+
+    DOM.stylePresetGrid.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return
+      const deleteBtn = e.target.closest(".delete-style-btn")
+      if (!deleteBtn) return
+      e.stopPropagation()
+      e.preventDefault()
+      triggerDeleteStyle(deleteBtn)
     })
   }
 }
@@ -1073,48 +1141,42 @@ function renderUserThemes(DOM, handleSettingUpdate, updateSettingsInputs) {
   if (!DOM.themesGrid) return
 
   // Clear existing user themes (keep default themes)
-  const existingUserThemes = DOM.themesGrid.querySelectorAll(
-    ".theme-item[data-theme^='user-']",
-  )
-  existingUserThemes.forEach((el) => el.remove())
+  DOM.themesGrid
+    .querySelectorAll(".theme-item[data-theme^='user-']")
+    .forEach((el) => el.remove())
 
+  const i18n = geti18n()
+  const currentTheme = getSettings().theme
   const userThemes = getSettings().userThemes || []
+  const deleteTitle = escapeHtml(i18n.delete_theme_title || "Delete Theme")
+
   userThemes.forEach((theme) => {
     const item = document.createElement("div")
     item.className = "theme-item"
     item.dataset.theme = theme.id
+    item.dataset.category = "custom"
+    if (theme.id === currentTheme) {
+      item.classList.add("active")
+    }
 
-    // Use a preview color from the snapshot if available
-    const previewColor = theme.snapshot.accentColor || "#ffffff"
+    const previewColor = theme.snapshot?.accentColor || "#a8c0ff"
+    const safeIcon = sanitizeFaIcon(theme.icon, "fa-palette")
+    const safeName = escapeHtml(theme.name || "My Theme")
     item.style.setProperty("--theme-card-accent", previewColor)
 
     item.innerHTML = `
-            <div class="theme-preview">
-                <div class="preview-sidebar"></div>
-                <div class="preview-content"></div>
-                <div class="preview-accent" style="color: ${previewColor};"></div>
-                <i class="fa-solid ${theme.icon} preview-icon"></i>
-            </div>
-            <span class="theme-name">${theme.name}</span>
-            <div class="active-indicator"><i class="fa-solid fa-check"></i></div>
-            <button class="delete-theme-btn" title="Delete Theme"><i class="fa-solid fa-trash-can"></i></button>
-        `
+      <div class="theme-preview">
+        <i class="fa-solid ${safeIcon} preview-icon"></i>
+      </div>
+      <span class="theme-name">${safeName}</span>
+      <div class="active-indicator"><i class="fa-solid fa-check"></i></div>
+      <button type="button" class="delete-theme-btn" title="${deleteTitle}" aria-label="${deleteTitle}"><i class="fa-solid fa-trash-can"></i></button>
+    `
 
     DOM.themesGrid.appendChild(item)
   })
 
-  // Update show all button count if present
-  const showAllThemesBtn = document.getElementById("themes-show-all-btn")
-  if (showAllThemesBtn) {
-    const allCount = DOM.themesGrid.querySelectorAll(".theme-item").length
-    const isExpanded = DOM.themesGrid.classList.contains("show-all")
-    const textSpan = showAllThemesBtn.querySelector("span")
-    const i18n = geti18n()
-    if (textSpan && !isExpanded) {
-      const template = i18n.themes_show_all || "Show all ({count})"
-      textSpan.textContent = template.replace("{count}", allCount)
-    }
-  }
+  syncThemesView(DOM)
 }
 
 function saveUserTheme(
@@ -1124,22 +1186,23 @@ function saveUserTheme(
   handleSettingUpdate,
   updateSettingsInputs,
 ) {
+  const i18n = geti18n()
   const currentSettings = getSettings()
   const userThemes = currentSettings.userThemes || []
 
   // Check for duplicates
   const isDuplicate = userThemes.some(
-    (t) => t.name.toLowerCase() === name.toLowerCase(),
+    (t) => String(t.name || "").toLowerCase() === name.toLowerCase(),
   )
   if (isDuplicate) {
     showAlert(
-      "A theme with this name already exists. Please choose a different name.",
+      i18n.alert_duplicate_theme ||
+        "A theme with this name already exists. Please choose a different name.",
     )
     return false
   }
 
   const snapshot = {}
-
   THEMEABLE_KEYS.forEach((key) => {
     if (currentSettings[key] !== undefined) {
       snapshot[key] = currentSettings[key]
@@ -1148,19 +1211,17 @@ function saveUserTheme(
 
   const newTheme = {
     id: "user-" + Date.now(),
-    name: name,
-    icon: icon,
-    snapshot: snapshot,
+    name,
+    icon: sanitizeFaIcon(icon, "fa-palette"),
+    snapshot,
   }
 
-  userThemes.push(newTheme)
-  updateSetting("userThemes", userThemes)
+  updateSetting("userThemes", [...userThemes, newTheme])
   saveSettings(true)
 
   renderUserThemes(DOM, handleSettingUpdate, updateSettingsInputs)
 
   // Show success toast
-  const i18n = geti18n()
   const toastMsg = i18n.toast_saved_theme
     ? i18n.toast_saved_theme.replace("{name}", name)
     : `Theme saved: ${name}`
@@ -1187,8 +1248,10 @@ async function deleteUserTheme(
   const deletedTheme = userThemes.find((t) => t.id === id)
   if (!deletedTheme) return
 
-  const updatedThemes = userThemes.filter((t) => t.id !== id)
-  updateSetting("userThemes", updatedThemes)
+  updateSetting(
+    "userThemes",
+    userThemes.filter((t) => t.id !== id),
+  )
 
   // If the deleted theme was active, reset to default
   const prevActiveTheme = currentSettings.theme
@@ -1208,11 +1271,10 @@ async function deleteUserTheme(
   showToast(toastMsg, {
     undoFn: () => {
       const currentThemes = getSettings().userThemes || []
-      currentThemes.push(deletedTheme)
-      updateSetting("userThemes", currentThemes)
+      updateSetting("userThemes", [...currentThemes, deletedTheme])
       if (prevActiveTheme === id) {
         updateSetting("theme", id)
-        applyTheme(deletedTheme.snapshot, updateSettingsInputs)
+        applyTheme(deletedTheme.snapshot || {}, updateSettingsInputs)
       }
       saveSettings(true)
       renderUserThemes(DOM, handleSettingUpdate, updateSettingsInputs)
@@ -1293,24 +1355,29 @@ export function renderUserStyles(
   if (!DOM.stylePresetGrid) return
 
   // Clear existing user styles (keep default styles)
-  const existingUserStyles = DOM.stylePresetGrid.querySelectorAll(
-    ".style-preset-btn[data-style-preset^='user-style-']",
-  )
-  existingUserStyles.forEach((el) => el.remove())
+  DOM.stylePresetGrid
+    .querySelectorAll(".style-preset-btn[data-style-preset^='user-style-']")
+    .forEach((el) => el.remove())
 
+  const i18n = geti18n()
+  const customHint = escapeHtml(i18n.style_preset_custom || "Custom Preset")
+  const deleteTitle = escapeHtml(i18n.delete_style_title || "Delete Style")
   const userStyles = getSettings().userStyles || []
+
   userStyles.forEach((style) => {
     const btn = document.createElement("button")
     btn.type = "button"
     btn.className = "style-preset-btn"
     btn.dataset.stylePreset = style.id
-    btn.style.position = "relative"
+
+    const safeIcon = sanitizeFaIcon(style.icon, "fa-bookmark")
+    const safeName = escapeHtml(style.name || "My Style")
 
     btn.innerHTML = `
-      <span class="style-preset-icon"><i class="fa-solid ${style.icon || "fa-bookmark"}"></i></span>
-      <span class="style-preset-name">${style.name}</span>
-      <small data-i18n="style_preset_custom">Custom Preset</small>
-      <span class="delete-style-btn" title="Delete Style" style="position: absolute; top: 6px; right: 8px; font-size: 0.8rem; opacity: 0.4; cursor: pointer; transition: opacity 0.2s; z-index: 2;">
+      <span class="style-preset-icon"><i class="fa-solid ${safeIcon}"></i></span>
+      <span class="style-preset-name">${safeName}</span>
+      <small data-i18n="style_preset_custom">${customHint}</small>
+      <span class="delete-style-btn" role="button" tabindex="0" title="${deleteTitle}" aria-label="${deleteTitle}">
         <i class="fa-solid fa-trash-can"></i>
       </span>
     `
@@ -1333,20 +1400,18 @@ function saveUserStyle(
   updateSettingsInputs,
 ) {
   try {
+    const i18n = geti18n()
     const currentSettings = getSettings()
-
-    if (!currentSettings.userStyles) {
-      currentSettings.userStyles = []
-    }
-    const userStyles = currentSettings.userStyles
+    const userStyles = currentSettings.userStyles || []
 
     // Check for duplicates
     const isDuplicate = userStyles.some(
-      (s) => s.name.toLowerCase() === name.toLowerCase(),
+      (s) => String(s.name || "").toLowerCase() === name.toLowerCase(),
     )
     if (isDuplicate) {
       showAlert(
-        "A style preset with this name already exists. Please choose a different name.",
+        i18n.alert_duplicate_style ||
+          "A style preset with this name already exists. Please choose a different name.",
       )
       return false
     }
@@ -1360,19 +1425,17 @@ function saveUserStyle(
 
     const newStyle = {
       id: "user-style-" + Date.now(),
-      name: name,
-      icon: icon,
-      snapshot: snapshot,
+      name,
+      icon: sanitizeFaIcon(icon, "fa-bookmark"),
+      snapshot,
     }
 
-    userStyles.push(newStyle)
-    updateSetting("userStyles", userStyles)
+    updateSetting("userStyles", [...userStyles, newStyle])
     saveSettings(true)
 
     renderUserStyles(DOM, handleSettingUpdate, updateSettingsInputs)
 
     // Show success toast
-    const i18n = geti18n()
     const toastMsg = i18n.toast_saved_style
       ? i18n.toast_saved_style.replace("{name}", name)
       : `Style saved: ${name}`
@@ -1403,8 +1466,10 @@ async function deleteUserStyle(
   const deletedStyle = userStyles.find((s) => s.id === id)
   if (!deletedStyle) return
 
-  const updatedStyles = userStyles.filter((s) => s.id !== id)
-  updateSetting("userStyles", updatedStyles)
+  updateSetting(
+    "userStyles",
+    userStyles.filter((s) => s.id !== id),
+  )
 
   // If the deleted preset was active, reset to default (or "custom")
   const prevActivePreset = currentSettings.interfaceStylePreset
@@ -1423,15 +1488,14 @@ async function deleteUserStyle(
   showToast(toastMsg, {
     undoFn: () => {
       const currentStyles = getSettings().userStyles || []
-      currentStyles.push(deletedStyle)
-      updateSetting("userStyles", currentStyles)
+      updateSetting("userStyles", [...currentStyles, deletedStyle])
       if (prevActivePreset === id) {
         updateSetting("interfaceStylePreset", id)
-        const preset = deletedStyle.snapshot
+        const preset = deletedStyle.snapshot || {}
         Object.entries(preset).forEach(([key, value]) =>
           updateSetting(key, value),
         )
-        updateSettingsInputs()
+        if (updateSettingsInputs) updateSettingsInputs()
         if (window.appApplySettings) window.appApplySettings()
         renderBookmarks()
       }
