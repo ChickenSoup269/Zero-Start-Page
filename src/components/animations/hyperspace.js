@@ -188,7 +188,24 @@ export class HyperspaceEffect {
     this.active = true
     this.lastTime = performance.now()
     this.canvas.style.display = "block"
-    this.animate(this.lastTime)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.animationId) {
+            cancelAnimationFrame(this.animationId)
+            this.animationId = null
+          }
+        } else if (!this.animationId) {
+          const now = performance.now()
+          this.lastTime = now
+          this._lastFrameTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(this.lastTime)
   }
 
   stop() {
@@ -196,6 +213,10 @@ export class HyperspaceEffect {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId)
       this.animationId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     if (this.ctx && this.canvas) {
       this.ctx.clearRect(0, 0, this.width, this.height)
@@ -211,8 +232,11 @@ export class HyperspaceEffect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.animationId = null
+      return
+    }
     this.animationId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     if (this.fpsInterval) {
       if (currentTime - this._lastFrameTime < this.fpsInterval) return

@@ -277,8 +277,11 @@ export class GradientV2Effect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.animationId = null
+      return
+    }
     this.animationId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     if (this.fpsInterval) {
       if (currentTime - this.lastFrameTime < this.fpsInterval) return
@@ -326,11 +329,20 @@ export class GradientV2Effect {
     gl.uniform2f(u.uCenterOffset, opt.centerX, opt.centerY)
     gl.uniform1f(u.uZoom, opt.zoom)
 
-    gl.uniform3fv(u.uColor1, new Float32Array(this._hexToRgb(opt.color1)))
-    gl.uniform3fv(u.uColor2, new Float32Array(this._hexToRgb(opt.color2)))
-    gl.uniform3fv(u.uColor3, new Float32Array(this._hexToRgb(opt.color3)))
+    gl.uniform3fv(u.uColor1, this._getCachedColorVec(1, opt.color1))
+    gl.uniform3fv(u.uColor2, this._getCachedColorVec(2, opt.color2))
+    gl.uniform3fv(u.uColor3, this._getCachedColorVec(3, opt.color3))
 
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  _getCachedColorVec(slot, hex) {
+    if (!this._colorVecCache) this._colorVecCache = {}
+    const entry = this._colorVecCache[slot]
+    if (entry && entry.hex === hex) return entry.vec
+    const vec = new Float32Array(this._hexToRgb(hex))
+    this._colorVecCache[slot] = { hex, vec }
+    return vec
   }
 
   start() {
@@ -340,7 +352,24 @@ export class GradientV2Effect {
     this.startTime = performance.now()
     this.lastFrameTime = this.startTime
     this._prevTime = this.startTime
-    this.animate(this.startTime)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.animationId) {
+            cancelAnimationFrame(this.animationId)
+            this.animationId = null
+          }
+        } else if (!this.animationId) {
+          const now = performance.now()
+          this.lastFrameTime = now
+          this._prevTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(this.startTime)
   }
 
   stop() {
@@ -348,6 +377,10 @@ export class GradientV2Effect {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId)
       this.animationId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     this.canvas.style.display = "none"
   }
@@ -359,6 +392,8 @@ export class GradientV2Effect {
     if (gl) {
       gl.deleteProgram(this.program)
       gl.deleteVertexArray(this.vao)
+      gl.getExtension("WEBGL_lose_context")?.loseContext()
+      this.gl = null
     }
   }
 }

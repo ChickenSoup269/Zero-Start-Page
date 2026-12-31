@@ -62,13 +62,34 @@ export class MurmurationEffect {
     this.canvas.style.display = "block"
     this.canvas.classList.remove("bg-effect-canvas-hidden")
     this._lastFrame = performance.now()
-    this._raf = requestAnimationFrame(this._animate)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this._raf) {
+            cancelAnimationFrame(this._raf)
+            this._raf = null
+          }
+        } else if (!this._raf) {
+          this._lastFrame = performance.now()
+          this._raf = requestAnimationFrame(this._animate)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) {
+      this._raf = requestAnimationFrame(this._animate)
+    }
   }
 
   stop() {
     this.active = false
     if (this._raf) cancelAnimationFrame(this._raf)
     this._raf = null
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
+    }
     this.canvas?.classList.add("bg-effect-canvas-hidden")
     if (this.ctx) this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
   }
@@ -344,9 +365,11 @@ export class MurmurationEffect {
 
   _animate = (now) => {
     if (!this.active) return
+    if (document.hidden) {
+      this._raf = null
+      return
+    }
     this._raf = requestAnimationFrame(this._animate)
-
-    if (document.visibilityState === "hidden") return
     if (this.targetFps < 60) {
       const interval = 1000 / this.targetFps
       if (now - this._lastFrame < interval) return

@@ -429,6 +429,10 @@ export class PixelSnowEffect {
 
   animate(now = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.animationId = null
+      return
+    }
 
     if (this.fpsInterval) {
       if (now - this._lastFrameTime < this.fpsInterval) {
@@ -439,7 +443,6 @@ export class PixelSnowEffect {
     }
 
     this.animationId = requestAnimationFrame((nt) => this.animate(nt))
-    if (document.visibilityState === "hidden") return
 
     this.render(now)
   }
@@ -497,7 +500,23 @@ export class PixelSnowEffect {
     this.canvas.style.display = "block"
     this.startTime = performance.now()
     this.handleResize()
-    this.animate(this.startTime)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.animationId) {
+            cancelAnimationFrame(this.animationId)
+            this.animationId = null
+          }
+        } else if (!this.animationId) {
+          const now = performance.now()
+          this._lastFrameTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(this.startTime)
   }
 
   stop() {
@@ -505,6 +524,10 @@ export class PixelSnowEffect {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId)
       this.animationId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     if (this.canvas) {
       this.canvas.style.display = "none"
@@ -520,6 +543,8 @@ export class PixelSnowEffect {
     if (this.gl && this.program) {
       this.gl.deleteProgram(this.program)
       this.gl.deleteVertexArray(this.vao)
+      this.gl.getExtension("WEBGL_lose_context")?.loseContext()
+      this.gl = null
     }
   }
 }

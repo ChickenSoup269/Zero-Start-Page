@@ -1331,7 +1331,14 @@ export class MusicPlayer {
   _startProgressAnimation() {
     if (this._progressInterval) return
     this._progressInterval = setInterval(() => {
-      if (!this._duration || !this.isPlaying) return
+      if (
+        this._destroyed ||
+        document.hidden ||
+        !this._duration ||
+        !this.isPlaying
+      ) {
+        return
+      }
       const elapsed = (Date.now() - this._lastUpdateTimestamp) / 1000
       const estimated = Math.min(this._lastKnownTime + elapsed, this._duration)
       this._updateProgressUI(estimated, this._duration)
@@ -1497,6 +1504,7 @@ export class MusicPlayer {
   destroy() {
     this._destroyed = true
     this.stopPolling()
+    this._stopProgressAnimation()
     this._stopDynamicColorLoop()
     this._controlRefreshTimeouts.forEach((timeoutId) => clearTimeout(timeoutId))
     this._controlRefreshTimeouts.clear()

@@ -38,6 +38,11 @@ function stopPerformanceMonitor() {
 }
 
 let _perfLastFrame = 0
+let _perfStableTicks = 0
+const PERF_ENTER_LAG_MS = 38
+const PERF_EXIT_LAG_MS = 24
+const PERF_SWITCH_COOLDOWN_MS = 6000
+const PERF_CONFIRM_FRAMES = 8
 
 function schedulePerfTick() {
   if (
@@ -66,18 +71,26 @@ function perfTick(now) {
   _perfLastFrame = now
 
   if (delta > 0 && delta < 1000) {
-    _perfAvgFrameMs = _perfAvgFrameMs * 0.9 + delta * 0.1
-    const nextLagging = _perfAvgFrameMs > 34
-    if (nextLagging !== _perfLagging) {
-      _perfLagging = nextLagging
+    _perfAvgFrameMs = _perfAvgFrameMs * 0.92 + delta * 0.08
+    const shouldLag = _perfLagging
+      ? _perfAvgFrameMs > PERF_EXIT_LAG_MS
+      : _perfAvgFrameMs > PERF_ENTER_LAG_MS
+
+    if (shouldLag !== _perfLagging) {
+      _perfStableTicks++
       const nowMs = performance.now()
       if (
-        nowMs - _perfLastApply > 3000 &&
+        _perfStableTicks >= PERF_CONFIRM_FRAMES &&
+        nowMs - _perfLastApply > PERF_SWITCH_COOLDOWN_MS &&
         typeof window.appApplySettings === "function"
       ) {
+        _perfLagging = shouldLag
+        _perfStableTicks = 0
         _perfLastApply = nowMs
         window.appApplySettings()
       }
+    } else {
+      _perfStableTicks = 0
     }
   }
 

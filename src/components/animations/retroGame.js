@@ -1864,8 +1864,11 @@ export class RetroGameEffect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.rafId = null
+      return
+    }
     this.rafId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     if (this.fpsInterval) {
       if (currentTime - this._lastFrameTime < this.fpsInterval) {
@@ -1887,7 +1890,24 @@ export class RetroGameEffect {
     window.addEventListener("keydown", this._keydownHandler)
     window.addEventListener("keyup", this._keyupHandler)
     this.initGame(false)
-    this.animate(performance.now())
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.rafId) {
+            cancelAnimationFrame(this.rafId)
+            this.rafId = null
+          }
+        } else if (!this.rafId) {
+          const now = performance.now()
+          this.lastTime = now
+          this._lastFrameTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(performance.now())
   }
 
   stop() {
@@ -1895,6 +1915,10 @@ export class RetroGameEffect {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     if (this.ctx && this.canvas) {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)

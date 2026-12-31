@@ -323,24 +323,34 @@ export class LiquidEther {
       // Pause animation when tab is hidden to save GPU/CPU
       if (document.hidden) {
         this.animationId = null
-        document.addEventListener(
-          "visibilitychange",
-          () => {
-            if (!document.hidden && this.active) {
-              lastTime = performance.now()
-              this.animationId = requestAnimationFrame(render)
-            }
-          },
-          { once: true },
-        )
         return
       }
 
       this.animationId = requestAnimationFrame(render)
     }
 
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+    }
+    this._visibilityHandler = () => {
+      if (!this.active) return
+      if (document.hidden) {
+        if (this.animationId) {
+          cancelAnimationFrame(this.animationId)
+          this.animationId = null
+        }
+      } else if (!this.animationId) {
+        lastTime = performance.now()
+        this._lastFrameTime = lastTime
+        this.animationId = requestAnimationFrame(render)
+      }
+    }
+    document.addEventListener("visibilitychange", this._visibilityHandler)
+
     lastTime = performance.now()
-    this.animationId = requestAnimationFrame(render)
+    if (!document.hidden) {
+      this.animationId = requestAnimationFrame(render)
+    }
   }
 
   stop() {
@@ -353,6 +363,10 @@ export class LiquidEther {
     }
     window.removeEventListener("resize", this._handleResize)
     window.removeEventListener("mousemove", this._handleMouseMove)
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
+    }
 
     if (this.gl) {
       this.gl.clear(this.gl.COLOR_BUFFER_BIT)

@@ -63,13 +63,24 @@ function applyScheduledStyle() {
   )
 }
 
+let schedulerListenersBound = false
+
 export function startClockStyleScheduler() {
   applyScheduledStyle()
   if (schedulerTimer) clearInterval(schedulerTimer)
-  schedulerTimer = setInterval(applyScheduledStyle, 30 * 1000)
-  window.addEventListener("layoutUpdated", (e) => {
-    if (String(e?.detail?.key || "").startsWith("clockStyleSchedule")) {
-      applyScheduledStyle()
-    }
-  })
+  schedulerTimer = setInterval(() => {
+    if (!document.hidden) applyScheduledStyle()
+  }, 30 * 1000)
+
+  if (!schedulerListenersBound) {
+    schedulerListenersBound = true
+    window.addEventListener("layoutUpdated", (e) => {
+      if (String(e?.detail?.key || "").startsWith("clockStyleSchedule")) {
+        applyScheduledStyle()
+      }
+    })
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) applyScheduledStyle()
+    })
+  }
 }

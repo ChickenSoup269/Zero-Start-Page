@@ -1951,8 +1951,11 @@ export class PixelRunEffect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this._animId = null
+      return
+    }
     this._animId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     const elapsed = currentTime - this.lastDrawTime
     if (elapsed < this.fpsInterval) return
@@ -1966,7 +1969,23 @@ export class PixelRunEffect {
     this.active = true
     this.resetGame()
     if (this.canvas) this.canvas.style.display = "block"
-    this.animate(performance.now())
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this._animId) {
+            cancelAnimationFrame(this._animId)
+            this._animId = null
+          }
+        } else if (!this._animId) {
+          const now = performance.now()
+          this.lastDrawTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(performance.now())
     window.addEventListener("keydown", this._keydownHandler)
     window.addEventListener("keyup", this._keyupHandler)
   }
@@ -1976,6 +1995,10 @@ export class PixelRunEffect {
     if (this._animId) {
       cancelAnimationFrame(this._animId)
       this._animId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     if (this.ctx && this.canvas) {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)

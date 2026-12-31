@@ -32,14 +32,6 @@ export class SilkEffect {
       return
     }
 
-    this._handleResize = () => {
-      this.canvas.width = window.innerWidth
-      this.canvas.height = window.innerHeight
-      if (this.gl) this.gl.viewport(0, 0, this.canvas.width, this.canvas.height)
-    }
-    window.addEventListener("resize", this._handleResize)
-    this._handleResize()
-
     this.active = false
 
     this.speed = options.speed !== undefined ? options.speed : 5.0
@@ -55,9 +47,26 @@ export class SilkEffect {
     this.targetFps = 60
     this.fpsInterval = null
     this._lastFrameTime = performance.now()
+    this._vertShader = null
+    this._fragShader = null
+    this._buffer = null
 
     this._resizeHandler = () => this.resize()
+    this._visibilityHandler = () => {
+      if (!this.active) return
+      if (document.hidden) {
+        if (this._animId) {
+          cancelAnimationFrame(this._animId)
+          this._animId = null
+        }
+      } else if (!this._animId) {
+        this.lastTime = performance.now()
+        this._lastFrameTime = this.lastTime
+        this._animate()
+      }
+    }
     window.addEventListener("resize", this._resizeHandler)
+    document.addEventListener("visibilitychange", this._visibilityHandler)
 
     this._initWebGL()
     this.resize()
@@ -176,6 +185,8 @@ export class SilkEffect {
 
     const vertShader = createShader(gl.VERTEX_SHADER, vert)
     const fragShader = createShader(gl.FRAGMENT_SHADER, frag)
+    this._vertShader = vertShader
+    this._fragShader = fragShader
 
     this.program = gl.createProgram()
     gl.attachShader(this.program, vertShader)
@@ -187,8 +198,8 @@ export class SilkEffect {
       return
     }
 
-    const buffer = gl.createBuffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    this._buffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._buffer)
     gl.bufferData(
       gl.ARRAY_BUFFER,
       new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
@@ -259,8 +270,33 @@ export class SilkEffect {
 
   destroy() {
     this.stop()
-    if (this._handleResize) {
-      window.removeEventListener("resize", this._handleResize)
+    if (this._resizeHandler) {
+      window.removeEventListener("resize", this._resizeHandler)
+      this._resizeHandler = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
+    }
+    if (this.gl) {
+      if (this._buffer) {
+        this.gl.deleteBuffer(this._buffer)
+        this._buffer = null
+      }
+      if (this.program) {
+        this.gl.deleteProgram(this.program)
+        this.program = null
+      }
+      if (this._vertShader) {
+        this.gl.deleteShader(this._vertShader)
+        this._vertShader = null
+      }
+      if (this._fragShader) {
+        this.gl.deleteShader(this._fragShader)
+        this._fragShader = null
+      }
+      this.gl.getExtension("WEBGL_lose_context")?.loseContext()
+      this.gl = null
     }
     if (this.canvas && this.canvas.parentElement) {
       this.canvas.parentElement.removeChild(this.canvas)
@@ -269,9 +305,11 @@ export class SilkEffect {
 
   _animate() {
     if (!this.active || !this.gl) return
+    if (document.hidden) {
+      this._animId = null
+      return
+    }
     this._animId = requestAnimationFrame(() => this._animate())
-
-    if (document.visibilityState === "hidden") return
 
     const now = performance.now()
     if (this.fpsInterval) {

@@ -159,8 +159,11 @@ export class AuraEffect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.animationFrameId = null
+      return
+    }
     this.animationFrameId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     const elapsed = currentTime - this.lastDrawTime
     if (elapsed < this.fpsInterval) return
@@ -190,7 +193,22 @@ export class AuraEffect {
     this.active = true
     this.lastDrawTime = 0
     this.canvas.style.display = "block"
-    this.animate(0)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.animationFrameId) {
+            cancelAnimationFrame(this.animationFrameId)
+            this.animationFrameId = null
+          }
+        } else if (!this.animationFrameId) {
+          this.lastDrawTime = 0
+          this.animate(performance.now())
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(0)
   }
 
   stop() {
@@ -198,6 +216,10 @@ export class AuraEffect {
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId)
       this.animationFrameId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     this.ctx.clearRect(0, 0, this.width, this.height)
     this.canvas.style.display = "none"

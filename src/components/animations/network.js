@@ -248,13 +248,34 @@ export class NetworkEffect {
     window.addEventListener("mousedown", this._mouseDownHandler, { passive: true })
 
     this.canvas.style.display = "block"
-    this.animate(performance.now())
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this._animId) {
+            cancelAnimationFrame(this._animId)
+            this._animId = null
+          }
+        } else if (!this._animId) {
+          const now = performance.now()
+          this.lastDrawTime = now
+          this._lastFrameTime = now
+          this.animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this.animate(performance.now())
   }
 
   stop() {
     if (this._animId) {
       cancelAnimationFrame(this._animId)
       this._animId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     this.active = false
     window.removeEventListener("mousemove", this._mouseMoveHandler)
@@ -281,9 +302,12 @@ export class NetworkEffect {
 
   animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this._animId = null
+      return
+    }
 
     this._animId = requestAnimationFrame((t) => this.animate(t))
-    if (document.visibilityState === "hidden") return
 
     if (this.fpsInterval) {
       if (currentTime - this._lastFrameTime < this.fpsInterval) return

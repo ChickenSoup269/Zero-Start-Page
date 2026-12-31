@@ -834,8 +834,11 @@ export class ReunificationDayEffect {
 
   animate(timestamp) {
     if (!this.active) return
+    if (document.hidden) {
+      this._animId = null
+      return
+    }
     this._animId = requestAnimationFrame((ts) => this.animate(ts))
-    if (document.visibilityState === "hidden") return
 
     const elapsed = timestamp - this.lastDrawTime
     if (elapsed < this.fpsInterval) return
@@ -941,13 +944,34 @@ export class ReunificationDayEffect {
 
     this.canvas.addEventListener("click", this._clickHandler)
     this.canvas.addEventListener("touchstart", this._touchHandler, { passive: true })
-    this._animId = requestAnimationFrame((ts) => this.animate(ts))
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this._animId) {
+            cancelAnimationFrame(this._animId)
+            this._animId = null
+          }
+        } else if (!this._animId) {
+          this.lastDrawTime = performance.now()
+          this._animId = requestAnimationFrame((ts) => this.animate(ts))
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) {
+      this._animId = requestAnimationFrame((ts) => this.animate(ts))
+    }
   }
 
   stop() {
     if (this._animId) {
       cancelAnimationFrame(this._animId)
       this._animId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     this.active = false
 

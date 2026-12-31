@@ -226,7 +226,24 @@ export class FloatingLinesEffect {
     this.active = true
     this.lastDrawTime = performance.now()
     this.canvas.style.display = "block"
-    this._animate(this.lastDrawTime)
+    if (!this._visibilityHandler) {
+      this._visibilityHandler = () => {
+        if (!this.active) return
+        if (document.hidden) {
+          if (this.animId) {
+            cancelAnimationFrame(this.animId)
+            this.animId = null
+          }
+        } else if (!this.animId) {
+          const now = performance.now()
+          this.lastDrawTime = now
+          this._lastFrameTime = now
+          this._animate(now)
+        }
+      }
+      document.addEventListener("visibilitychange", this._visibilityHandler)
+    }
+    if (!document.hidden) this._animate(this.lastDrawTime)
   }
 
   stop() {
@@ -234,6 +251,10 @@ export class FloatingLinesEffect {
     if (this.animId) {
       cancelAnimationFrame(this.animId)
       this.animId = null
+    }
+    if (this._visibilityHandler) {
+      document.removeEventListener("visibilitychange", this._visibilityHandler)
+      this._visibilityHandler = null
     }
     if (this.ctx && this.canvas) {
       this.ctx.clearRect(0, 0, this.width, this.height)
@@ -343,8 +364,11 @@ export class FloatingLinesEffect {
 
   _animate(currentTime = 0) {
     if (!this.active) return
+    if (document.hidden) {
+      this.animId = null
+      return
+    }
     this.animId = requestAnimationFrame((t) => this._animate(t))
-    if (document.visibilityState === "hidden") return
 
     if (this.fpsInterval) {
       if (currentTime - this._lastFrameTime < this.fpsInterval) return
